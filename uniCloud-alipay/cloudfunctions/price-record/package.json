@@ -1,0 +1,7 @@
+{
+  "name": "price-record",
+  "dependencies": {},
+  "extensions": {
+    "uni-cloud-jql": {}
+  }
+}

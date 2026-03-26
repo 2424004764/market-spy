@@ -1,0 +1,77 @@
+{
+  "bsonType": "object",
+  "required": ["user_id", "vegetable_id", "vegetable_name", "price", "market_name"],
+  "permission": {
+    "read": "doc.user_id == auth.uid",
+    "create": "auth.uid != null",
+    "update": "doc.user_id == auth.uid",
+    "delete": "doc.user_id == auth.uid"
+  },
+  "properties": {
+    "_id": {
+      "description": "ID自动生成"
+    },
+    "user_id": {
+      "bsonType": "string",
+      "description": "所属用户ID",
+      "foreignKey": "uni-id-users._id"
+    },
+    "vegetable_id": {
+      "bsonType": "string",
+      "description": "关联菜品ID",
+      "foreignKey": "mp_vegetables._id"
+    },
+    "vegetable_name": {
+      "bsonType": "string",
+      "description": "菜名冗余存储 方便查询",
+      "maxLength": 50
+    },
+    "price": {
+      "bsonType": "double",
+      "description": "价格 元",
+      "minimum": 0
+    },
+    "market_name": {
+      "bsonType": "string",
+      "description": "菜市场/超市名称",
+      "maxLength": 100
+    },
+    "province": {
+      "bsonType": "string",
+      "description": "省 可选"
+    },
+    "city": {
+      "bsonType": "string",
+      "description": "市 可选"
+    },
+    "district": {
+      "bsonType": "string",
+      "description": "区 可选"
+    },
+    "location_text": {
+      "bsonType": "string",
+      "description": "完整地理位置文本"
+    },
+    "record_date": {
+      "bsonType": "date",
+      "description": "购买日期",
+      "forceDefaultValue": {
+        "$env": "now"
+      }
+    },
+    "create_time": {
+      "bsonType": "date",
+      "description": "创建时间",
+      "forceDefaultValue": {
+        "$env": "now"
+      }
+    },
+    "update_time": {
+      "bsonType": "date",
+      "description": "更新时间 用于覆盖判断",
+      "forceDefaultValue": {
+        "$env": "now"
+      }
+    }
+  }
+}

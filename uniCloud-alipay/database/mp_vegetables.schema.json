@@ -1,0 +1,58 @@
+{
+  "bsonType": "object",
+  "required": ["user_id", "name"],
+  "permission": {
+    "read": "doc.user_id == auth.uid",
+    "create": "auth.uid != null",
+    "update": "doc.user_id == auth.uid",
+    "delete": "doc.user_id == auth.uid"
+  },
+  "properties": {
+    "_id": {
+      "description": "ID自动生成"
+    },
+    "user_id": {
+      "bsonType": "string",
+      "description": "所属用户ID",
+      "foreignKey": "uni-id-users._id"
+    },
+    "name": {
+      "bsonType": "string",
+      "description": "菜名",
+      "maxLength": 50,
+      "trim": "both"
+    },
+    "is_custom": {
+      "bsonType": "bool",
+      "description": "是否自定义菜名 true=自定义 false=预设",
+      "defaultValue": false
+    },
+    "category": {
+      "bsonType": "string",
+      "description": "分类 叶菜类/根茎类/瓜果类/豆类/葱姜蒜/菌菇类/其他",
+      "enum": [
+        "叶菜类",
+        "根茎类",
+        "瓜果类",
+        "豆类",
+        "葱姜蒜",
+        "菌菇类",
+        "其他"
+      ]
+    },
+    "create_time": {
+      "bsonType": "date",
+      "description": "创建时间",
+      "forceDefaultValue": {
+        "$env": "now"
+      }
+    },
+    "update_time": {
+      "bsonType": "date",
+      "description": "更新时间",
+      "forceDefaultValue": {
+        "$env": "now"
+      }
+    }
+  }
+}
