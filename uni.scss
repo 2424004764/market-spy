@@ -14,11 +14,18 @@
 
 /* 颜色变量 */
 
+/* 活力生鲜主题色 */
+$uni-color-primary: #00C853; /* 鲜亮绿 - 主色 */
+$uni-color-primary-light: #69F0AE; /* 浅绿 */
+$uni-color-primary-dark: #009624; /* 深绿 */
+$uni-color-secondary: #FF6D00; /* 活力橙 - 次要色 */
+$uni-color-accent: #FFD600; /* 明黄 - 强调色 */
+$uni-color-purple: #7C4DFF; /* 紫色 - 渐变用 */
+
 /* 行为相关颜色 */
-$uni-color-primary: #007aff;
-$uni-color-success: #4cd964;
-$uni-color-warning: #f0ad4e;
-$uni-color-error: #dd524d;
+$uni-color-success: #00E676;
+$uni-color-warning: #FFAB00;
+$uni-color-error: #FF1744;
 
 /* 文字基本颜色 */
 $uni-text-color:#333;//基本色

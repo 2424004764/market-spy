@@ -1,88 +1,81 @@
 <template>
-	<view class="container">
-		<!-- 加载状态 -->
-		<view v-if="loading" class="loading">
-			<text>加载中...</text>
+	<view class="container" :style="pageTopPaddingStyle">
+		<custom-nav :statusBarHeight="statusBarHeight" :title="detail ? detail.vegetable_name : '价格详情'" :showBack="true"
+			backIcon="/static/return.png" :backIconWidth="36" :backIconHeight="36" :backSize="52" :titleSize="32"
+			:titleMaxWidth="520" :titleDecor="true" @back="goBackOrHome" />
+
+		<view v-if="loading" class="state-wrap">
+			<text class="state-text">加载中...</text>
 		</view>
 
-		<!-- 详情内容 -->
-		<view v-else-if="detail" class="detail">
-			<!-- 菜品信息 -->
-			<view class="header">
-				<text class="vegetable-name">{{ detail.vegetable_name }}</text>
-				<view class="min-price-card">
-					<view class="min-info">
-						<text class="label">最低价</text>
-						<text v-if="detail.minPriceMarket" class="market">{{ detail.minPriceMarket }}</text>
+		<view v-else-if="detail" class="detail-page" @click="showMenuId = ''">
+			<view class="hero-card">
+				<view class="hero-left">
+					<view class="hero-emoji">{{ getCategoryEmoji(detail.category) }}</view>
+					<view class="hero-text">
+						<text class="vegetable-name">{{ detail.vegetable_name }}</text>
+						<text class="hero-meta">{{ detail.category || '其他' }} · 共 {{ filteredRecords.length }} 条记录</text>
 					</view>
-					<text class="price">¥{{ formatPrice(detail.minPrice) }}</text>
+				</view>
+				<view class="hero-right">
+					<text class="min-label">历史最低</text>
+					<view class="hero-price-row">
+						<text class="price-symbol">¥</text>
+						<text class="price-integer">{{ getPriceInteger(detail.minPrice) }}</text>
+						<text class="price-decimal">.{{ getPriceDecimal(detail.minPrice) }}</text>
+					</view>
+					<text v-if="detail.minPriceMarket" class="hero-market">{{ detail.minPriceMarket }}</text>
+				</view>
+				<view class="hero-right-max">
+					<text class="max-label">历史最高</text>
+					<view class="hero-price-row">
+						<text class="price-symbol price-symbol-max">¥</text>
+						<text class="price-integer price-integer-max">{{ getPriceInteger(detail.maxPrice) }}</text>
+						<text class="price-decimal price-decimal-max">.{{ getPriceDecimal(detail.maxPrice) }}</text>
+					</view>
+					<text v-if="detail.maxPriceMarket" class="hero-market">{{ detail.maxPriceMarket }}</text>
 				</view>
 			</view>
 
-			<!-- 菜市场筛选 -->
 			<view class="filter-section">
-				<scroll-view class="filter-tabs" scroll-x>
-					<view
-						class="filter-tab"
-						:class="{ active: selectedMarket === '全部' }"
-						@click="selectMarket('全部')"
-					>
-						全部
+				<scroll-view class="filter-tabs" scroll-x enable-flex>
+					<view class="filter-tab" :class="{ active: selectedMarket === '全部' }" @click="selectMarket('全部')">
+						全部菜市场
 					</view>
-					<view
-						v-for="record in detail.records"
-						:key="record.marketName"
-						class="filter-tab"
-						:class="{ active: selectedMarket === record.marketName }"
-						@click="selectMarket(record.marketName)"
-					>
+					<view v-for="record in displayMarketRecords" :key="record.marketName || 'default'"
+						class="filter-tab" :class="{ active: selectedMarket === record.marketName }"
+						@click="selectMarket(record.marketName)">
 						{{ record.marketName }}
 					</view>
 				</scroll-view>
 			</view>
 
-			<!-- 价格趋势图 -->
-			<view class="chart-section">
+			<view v-if="chartData.length > 0" class="chart-section">
 				<view class="chart-header">
 					<text class="chart-title">价格趋势</text>
 					<text class="chart-subtitle">{{ chartSubtitle }}</text>
 				</view>
 				<view class="css-chart">
-					<!-- Y轴标签 -->
 					<view class="chart-y-axis">
-						<view v-for="i in 5" :key="i" class="y-label" :style="{ bottom: ((i-1) * 25 + 10) + '%' }">
-							{{ (chartMaxPrice - (chartPriceRange / 4) * (i - 1)).toFixed(2) }}
+						<view v-for="(label, index) in chartAxisLabels" :key="'y-' + index" class="y-label"
+							:style="{ bottom: getAxisBottom(index) + '%' }">
+							{{ label }}
 						</view>
 					</view>
-					<!-- 背景线 -->
 					<view class="chart-lines">
-						<view v-for="i in 5" :key="i" class="chart-line" :style="{ bottom: ((i-1) * 25 + 10) + '%' }"></view>
+						<view v-for="(label, index) in chartAxisLabels" :key="'line-' + index" class="chart-line"
+							:style="{ bottom: getAxisBottom(index) + '%' }"></view>
 					</view>
-					<!-- 连接线 -->
 					<view class="chart-lines-container">
-						<view
-							v-for="(point, index) in chartData"
-							:key="'line-' + index"
-							v-if="index < chartData.length - 1"
-							class="chart-line-segment"
-							:style="getSegmentStyle(index)"
-						>
-							<view style="position:absolute; top:-20rpx; left:0; font-size:16rpx; color:red;">
-								{{ index }}:{{ getSegmentStyle(index) }}
-							</view>
-						</view>
+						<view v-for="(point, index) in chartSegments" :key="point._id + '-seg'"
+							class="chart-line-segment" :style="getSegmentStyle(index)"></view>
 					</view>
-					<!-- 数据点 -->
 					<view class="chart-points">
-						<view
-							v-for="(point, index) in chartData"
-							:key="index"
-							class="chart-point"
-							:style="{ left: (index / Math.max(chartData.length - 1, 1)) * 90 + 5 + '%', bottom: ((Number(point.price) - chartMinPrice) / chartPriceRange * 80 + 10) + '%' }"
-						>
+						<view v-for="point in chartData" :key="point._id" class="chart-point"
+							:style="getPointStyle(point)">
 							<view class="point-dot"></view>
-							<view class="point-label">{{ Number(point.price).toFixed(2) }}</view>
-							<view v-if="index % Math.ceil(chartData.length / 6) === 0 || index === chartData.length - 1" class="point-date">
+							<view class="point-label">{{ formatPrice(point.price) }}</view>
+							<view v-if="shouldShowDate(point)" class="point-date">
 								{{ formatChartDate(point.date) }}
 							</view>
 						</view>
@@ -90,1326 +83,1329 @@
 				</view>
 			</view>
 
-			<!-- 价格记录列表 -->
 			<view class="records-section">
-				<text class="section-title">价格记录（{{ filteredRecords.length }}条）</text>
-
-				<view class="record-list">
-					<view
-						v-for="record in filteredRecords"
-						:key="record.id"
-						class="record-item"
-						:class="{ 'min-price': record.price === detail.minPrice }"
-					>
-						<view class="record-header">
-							<text class="market-name">{{ record.marketName }}</text>
-							<view class="tags">
-								<text v-if="record.price === detail.minPrice" class="min-tag">最低</text>
-								<text v-if="record.isLatest" class="latest-tag">最新</text>
-							</view>
-						</view>
-						<view class="record-body">
-							<text class="price">¥{{ formatPrice(record.price) }}</text>
-							<text v-if="record.location" class="location">{{ record.location }}</text>
-						</view>
-						<view class="record-footer">
-							<text class="date">{{ formatDetailDate(record.recordDate) }}</text>
-							<view class="actions">
-								<button class="edit-btn" @click="editRecord(record)">编辑</button>
-								<button class="delete-btn" @click="deleteRecord(record)">删除</button>
-							</view>
-						</view>
-					</view>
-				</view>
-			</view>
-
-			<!-- 底部操作按钮 -->
-			<view class="bottom-actions">
-				<button class="action-btn add-price-btn" @click="showAddPriceModal">
-					<text>+ 添加价格</text>
-				</button>
-				<button class="action-btn share-btn" open-type="share">
-					<text>分享给好友</text>
-				</button>
-			</view>
-		</view>
-
-		<!-- 空状态 -->
-		<view v-else class="empty">
-			<text>暂无记录</text>
-		</view>
-
-		<!-- 添加价格弹窗 -->
-		<view v-if="showAddModal" class="modal-mask" @click="closeAddModal" @touchmove.stop>
-			<view class="modal-content" @click.stop>
-				<view class="modal-header">
-					<text class="modal-title">添加价格</text>
-					<text class="modal-close" @click="closeAddModal">关闭</text>
+				<view class="section-title">
+					<text class="title-icon">📈</text>
+					<text>价格记录（{{ filteredRecords.length }}条）</text>
 				</view>
 
-				<scroll-view class="edit-form-scroll" scroll-y>
-					<view class="edit-form">
-						<view class="form-item">
-							<text class="form-label">菜名</text>
-							<input v-model="addData.vegetable_name" disabled class="form-input disabled" />
-						</view>
-						<view class="form-item">
-							<text class="form-label">价格（元）</text>
-							<input v-model="addData.price" type="digit" class="form-input" placeholder="请输入价格" :adjust-position="true" />
-						</view>
-						<view class="form-item">
-							<text class="form-label">菜市场/超市</text>
-							<view class="input-with-btn">
-								<input
-									v-model="addData.market_name"
-									placeholder="请输入菜市场名称"
-									class="form-input market-input"
-									placeholder-class="input-placeholder"
-									:adjust-position="true"
-								/>
-								<button class="select-btn" @click="showMarketPicker = true">选择</button>
-							</view>
-						</view>
-						<view class="form-item">
-							<text class="form-label">位置（可选）</text>
-							<picker mode="region" :value="addRegionValue" @change="onAddRegionChange">
-								<view class="input-wrapper">
-									<text v-if="addLocationText" class="form-input">{{ addLocationText }}</text>
-									<text v-else class="input-placeholder">选择省市区</text>
-									<text class="arrow">›</text>
+				<view class="record-list" @click="showMenuId = ''">
+					<view v-for="record in filteredRecords" :key="record.id" class="record-item"
+						:class="{ 'menu-active': showMenuId === record.id }">
+						<view class="record-card">
+							<view class="record-left">
+								<text class="market-name">{{ record.marketName || record.location || '' }}</text>
+								<view class="price-info">
+									<view class="price-group">
+										<text class="price-label">单价</text>
+										<text class="price-currency">¥</text>
+										<text class="price-integer">{{ getPriceInteger(record.price) }}</text>
+										<text class="price-decimal">.{{ getPriceDecimal(record.price) }}</text>
+									</view>
+									<view v-if="record.totalAmount" class="total-group">
+										<text class="total-label">总价</text>
+										<text class="total-amount">¥{{ formatPrice(record.totalAmount) }}</text>
+									</view>
 								</view>
-							</picker>
-						</view>
-						<button class="submit-btn" @click="confirmAdd">确认添加</button>
-					</view>
-				</scroll-view>
-			</view>
-		</view>
-
-		<!-- 添加价格时的菜市场选择弹窗（移到外层） -->
-		<view v-if="showMarketPicker && showAddModal" class="picker-overlay-fixed" @click="showMarketPicker = false" @touchmove.stop>
-			<view class="picker-content" @click.stop>
-				<view class="picker-header">
-					<text class="picker-title">选择菜市场/超市</text>
-					<text class="picker-close" @click="showMarketPicker = false">关闭</text>
-				</view>
-				<scroll-view class="vegetable-list" scroll-y>
-					<view v-if="marketList.length === 0" class="empty-market">
-						暂无历史记录，请直接输入
-					</view>
-					<view
-						v-for="market in marketList"
-						:key="market"
-						class="vegetable-item"
-						@click="selectAddMarket(market)"
-					>
-						{{ market }}
-					</view>
-				</scroll-view>
-			</view>
-		</view>
-
-		<!-- 编辑弹窗 -->
-		<view v-if="showEditModal" class="modal-mask" @click="closeEditModal" @touchmove.stop>
-			<view class="modal-content" @click.stop>
-				<view class="modal-header">
-					<text class="modal-title">编辑记录</text>
-					<text class="modal-close" @click="closeEditModal">关闭</text>
-				</view>
-
-				<scroll-view class="edit-form-scroll" scroll-y>
-					<view class="edit-form">
-						<view class="form-item">
-							<text class="form-label">价格（元）</text>
-							<input v-model="editData.price" type="digit" class="form-input" placeholder="请输入价格" :adjust-position="true" />
-						</view>
-						<view class="form-item">
-							<text class="form-label">菜市场/超市</text>
-							<view class="input-with-btn">
-								<input
-									v-model="editData.market_name"
-									placeholder="请输入菜市场名称"
-									class="form-input market-input"
-									placeholder-class="input-placeholder"
-									:adjust-position="true"
-								/>
-								<button class="select-btn" @click="showEditMarketPicker = true">选择</button>
+							</view>
+							<view class="record-right">
+								<view class="record-tags">
+									<text v-if="record.price === detail.minPrice" class="record-tag min-tag">最低</text>
+									<text v-if="record.price === detail.maxPrice" class="record-tag max-tag">最高</text>
+									<text v-if="record.isLatest" class="record-tag latest-tag">最新</text>
+								</view>
+								<text class="record-date">{{ formatDetailDate(record.recordDate) }}</text>
+							</view>
+							<view class="more-btn" :class="{ 'menu-open': showMenuId === record.id }"
+								:data-idx="record.id" @click.stop="toggleMenu(record.id)">
+								<text class="more-icon">···</text>
+								<view class="action-menu menu-up" :class="{ visible: showMenuId === record.id }"
+									@click.stop>
+									<view class="menu-item" @click="editRecord(record)">
+										<text class="menu-icon">✎</text>
+										<text>编辑</text>
+									</view>
+									<view class="menu-item menu-item-delete" @click="deleteRecord(record)">
+										<text class="menu-icon">🗑</text>
+										<text>删除</text>
+									</view>
+								</view>
 							</view>
 						</view>
-						<button class="submit-btn" @click="confirmEdit">确认修改</button>
+
+						<view v-if="record.remark" class="remark-row">
+							<text class="remark-text">{{ record.remark }}</text>
+						</view>
 					</view>
-				</scroll-view>
+				</view>
+			</view>
+
+			<view class="bottom-actions" @click="showMenuId = ''">
+				<button class="primary-btn" hover-class="btn-hover" @click="showAddPriceModal">
+					<text class="btn-icon">+</text>
+					<text>添加价格</text>
+				</button>
 			</view>
 		</view>
 
-		<!-- 编辑时的菜市场选择弹窗（移到外层） -->
-		<view v-if="showEditMarketPicker && showEditModal" class="picker-overlay-fixed" @click="showEditMarketPicker = false" @touchmove.stop>
-			<view class="picker-content" @click.stop>
-				<view class="picker-header">
-					<text class="picker-title">选择菜市场/超市</text>
-					<text class="picker-close" @click="showEditMarketPicker = false">关闭</text>
-				</view>
-				<scroll-view class="vegetable-list" scroll-y>
-					<view v-if="marketList.length === 0" class="empty-market">
-						暂无历史记录
-					</view>
-					<view
-						v-for="market in marketList"
-						:key="market"
-						class="vegetable-item"
-						@click="selectEditMarket(market)"
-					>
-						{{ market }}
-					</view>
-				</scroll-view>
-			</view>
+		<view v-else class="state-wrap">
+			<text class="state-text">暂无记录</text>
 		</view>
+
+		<add-price-modal :show="showAddModal" title="添加价格" submitText="确认添加"
+			:vegetableName="detail ? detail.vegetable_name : vegetableName"
+			:defaultMarketName="selectedMarket !== '全部' ? selectedMarket : ''" :initialFormData="addFormData" :marketList="marketList"
+			@close="closeAddModal" @submit="handleAddSubmit" />
+
+		<add-price-modal :show="showEditModal" title="编辑记录" submitText="确认修改"
+			:vegetableName="detail ? detail.vegetable_name : vegetableName" :initialFormData="editFormData"
+			:marketList="marketList" @close="closeEditModal" @submit="handleEditSubmit" />
 	</view>
 </template>
 
 <script>
-export default {
-	data: function() {
-		return {
-			vegetableId: '',
-			vegetableName: '',
-			detail: null,
-			loading: false,
-			showEditModal: false,
-			showAddModal: false,
-			showMarketPicker: false,
-			showEditMarketPicker: false,
-			selectedMarket: '全部',
-			editData: {
-				id: '',
-				price: '',
-				market_name: ''
-			},
-			addData: {
-				vegetable_id: '',
-				vegetable_name: '',
-				price: '',
-				market_name: '',
-				province: '',
-				city: '',
-				district: '',
-				location_text: ''
-			},
-			addRegionValue: [],
-			marketList: [],
-			priceRecordObj: null
-		}
-	},
-	computed: {
-		filteredRecords: function() {
-			var self = this;
-			if (!self.detail || !self.detail.records) {
-				return [];
-			}
+	import AddPriceModal from '@/components/add-price-modal/add-price-modal.vue';
+	import CustomNav from '@/components/custom-nav/custom-nav.vue';
+	import pageMixin from '@/common/page.js';
+	import uiHelper from '@/common/ui.js';
+	import loginManager from '@/common/login.js';
 
-			// 收集菜市场列表
-			self.marketList = self.detail.records.map(function(r) { return r.marketName; });
+	function buildDateKey(dateValue) {
+		var date = new Date(dateValue);
+		return date.getFullYear() + '-' +
+			String(date.getMonth() + 1).padStart(2, '0') + '-' +
+			String(date.getDate()).padStart(2, '0');
+	}
 
-			// 展开所有市场的历史记录为单一列表
-			var allRecords = [];
-			var records = self.detail.records;
-
-			for (var i = 0; i < records.length; i++) {
-				var marketRecord = records[i];
-				var history = marketRecord.history || [];
-
-				for (var j = 0; j < history.length; j++) {
-					var item = history[j];
-					allRecords.push({
-						id: item.id,
-						marketName: marketRecord.marketName,
-						location: marketRecord.location,
-						price: item.price,
-						recordDate: item.recordDate,
-						isLatest: j === history.length - 1
-					});
-				}
-			}
-
-			// 按时间倒序排序
-			allRecords.sort(function(a, b) {
-				return new Date(b.recordDate) - new Date(a.recordDate);
-			});
-
-			// 根据选中的市场筛选
-			if (self.selectedMarket === '全部') {
-				return allRecords;
-			}
-
-			var filtered = [];
-			for (var k = 0; k < allRecords.length; k++) {
-				if (allRecords[k].marketName === self.selectedMarket) {
-					filtered.push(allRecords[k]);
-				}
-			}
-			return filtered;
+	export default {
+		mixins: [pageMixin],
+		components: {
+			AddPriceModal: AddPriceModal,
+			CustomNav: CustomNav
 		},
-		chartData: function() {
-			var self = this;
-			if (!self.detail || !self.detail.records) {
-				return [];
-			}
+		data: function() {
+			return {
+				vegetableName: '',
+				detail: null,
+				loading: false,
+				showEditModal: false,
+				showAddModal: false,
+				editRecordId: '',
+				selectedMarket: '全部',
+				editFormData: {},
+				addFormData: {},
+				marketList: [],
+				priceRecordObj: null,
+				chartPlotWidth: 0,
+				chartPlotHeight: 0,
+				showMenuId: '',
+				hasLoaded: false
+			};
+		},
+		computed: {
+			displayMarketRecords: function() {
+				var self = this;
+				if (!self.detail || !self.detail.records) {
+					return [];
+				}
+				return self.detail.records.filter(function(record) {
+					return self.hasMarketName(record.marketName);
+				});
+			},
+			filteredRecords: function() {
+				var self = this;
+				if (!self.detail || !self.detail.records) {
+					return [];
+				}
 
-			// 如果选择全部，显示所有市场的价格点（按天聚合取最高价）
-			if (self.selectedMarket === '全部') {
-				var allPoints = [];
+				self.marketList = self.detail.records
+					.map(function(record) {
+						return record.marketName;
+					})
+					.filter(function(name) {
+						return self.hasMarketName(name);
+					});
+
+				var allRecords = [];
 				var records = self.detail.records;
-				var dailyMap = {}; // 按日期分组
-
 				for (var i = 0; i < records.length; i++) {
-					var history = records[i].history || [];
+					var marketRecord = records[i];
+					var history = marketRecord.history || [];
 					for (var j = 0; j < history.length; j++) {
 						var item = history[j];
-						var dateKey = new Date(item.recordDate).toDateString(); // 用日期作为key
-
-						if (!dailyMap[dateKey]) {
-							dailyMap[dateKey] = {
-								price: item.price,
-								date: new Date(item.recordDate).getTime(),
-								marketName: records[i].marketName
-							};
-						} else {
-							// 取当天最高价
-							if (Number(item.price) > Number(dailyMap[dateKey].price)) {
-								dailyMap[dateKey].price = item.price;
-								dailyMap[dateKey].marketName = records[i].marketName;
-							}
-						}
-					}
-				}
-
-				// 转为数组并按时间排序
-				var sortedKeys = Object.keys(dailyMap).sort(function(a, b) {
-					return new Date(a) - new Date(b);
-				});
-
-				for (var k = 0; k < sortedKeys.length; k++) {
-					allPoints.push(dailyMap[sortedKeys[k]]);
-				}
-				return allPoints;
-			} else {
-				// 选择具体市场，显示该市场的价格趋势（按天聚合取最高价）
-				var marketRecord = null;
-				for (var i = 0; i < self.detail.records.length; i++) {
-					if (self.detail.records[i].marketName === self.selectedMarket) {
-						marketRecord = self.detail.records[i];
-						break;
-					}
-				}
-				if (!marketRecord) return [];
-
-				var dailyMap = {};
-				var history = marketRecord.history || [];
-				for (var j = 0; j < history.length; j++) {
-					var item = history[j];
-					var dateKey = new Date(item.recordDate).toDateString();
-
-					if (!dailyMap[dateKey]) {
-						dailyMap[dateKey] = {
-							price: item.price,
-							date: new Date(item.recordDate).getTime(),
-							marketName: marketRecord.marketName
-						};
-					} else {
-						if (Number(item.price) > Number(dailyMap[dateKey].price)) {
-							dailyMap[dateKey].price = item.price;
-						}
-					}
-				}
-
-				var sortedKeys = Object.keys(dailyMap).sort(function(a, b) {
-					return new Date(a) - new Date(b);
-				});
-
-				var points = [];
-				for (var k = 0; k < sortedKeys.length; k++) {
-					points.push(dailyMap[sortedKeys[k]]);
-				}
-				return points;
-			}
-		},
-		chartSubtitle: function() {
-			if (this.selectedMarket === '全部') {
-				return '全部菜市场';
-			}
-			return this.selectedMarket;
-		},
-		chartPriceRange: function() {
-			if (this.chartData.length === 0) return 1;
-			var prices = this.chartData.map(function(d) { return Number(d.price); });
-			var minPrice = Math.min.apply(null, prices);
-			var maxPrice = Math.max.apply(null, prices);
-			var range = maxPrice - minPrice || 1;
-			return range * 1.2;
-		},
-		chartMinPrice: function() {
-			if (this.chartData.length === 0) return 0;
-			var prices = this.chartData.map(function(d) { return Number(d.price); });
-			var minPrice = Math.min.apply(null, prices);
-			var maxPrice = Math.max.apply(null, prices);
-			var range = maxPrice - minPrice || 1;
-			return minPrice - range * 0.1;
-		},
-		chartMaxPrice: function() {
-			if (this.chartData.length === 0) return 0;
-			var prices = this.chartData.map(function(d) { return Number(d.price); });
-			var minPrice = Math.min.apply(null, prices);
-			var maxPrice = Math.max.apply(null, prices);
-			var range = maxPrice - minPrice || 1;
-			return maxPrice + range * 0.1;
-		},
-		linePathStyle: function() {
-			return {};
-		},
-		svgLinePoints: function() {
-			return '';
-		},
-		svgPolygonPoints: function() {
-			return '';
-		},
-		addLocationText: function() {
-			if (this.addData.province || this.addData.city || this.addData.district) {
-				var parts = [this.addData.province, this.addData.city, this.addData.district];
-				var result = [];
-				for (var i = 0; i < parts.length; i++) {
-					if (parts[i]) {
-						result.push(parts[i]);
-					}
-				}
-				return result.join(' ');
-			}
-			return '';
-		}
-	},
-	onLoad: function(options) {
-		if (options.vegetable_id) {
-			this.vegetableId = options.vegetable_id;
-		}
-		if (options.name) {
-			this.vegetableName = decodeURIComponent(options.name);
-		}
-		this.priceRecordObj = uniCloud.importObject('price-record');
-		this.loadData();
-	},
-	methods: {
-		loadData: function() {
-			var self = this;
-			self.loading = true;
-
-			self.priceRecordObj.get_detail(self.vegetableId).then(function(res) {
-				if (res.errCode === 0) {
-					self.detail = res.data;
-					self.selectedMarket = '全部';
-					// 延迟绘制图表，确保DOM已渲染
-					setTimeout(function() {
-						self.drawChart();
-					}, 100);
-				} else {
-					uni.showToast({
-						title: res.errMsg || '加载失败',
-						icon: 'none'
-					});
-				}
-			}).catch(function(e) {
-				console.log('Error:', e);
-				uni.showToast({
-					title: e.errMsg || '加载失败',
-					icon: 'none'
-				});
-			}).finally(function() {
-				self.loading = false;
-			});
-		},
-
-		selectMarket: function(market) {
-			this.selectedMarket = market;
-			var self = this;
-			setTimeout(function() {
-				self.drawChart();
-			}, 50);
-		},
-
-		drawChart: function() {
-			// 使用CSS绘制图表，无需canvas
-			return;
-		},
-
-		formatPrice: function(price) {
-			return Number(price).toFixed(2);
-		},
-
-		formatDate: function(dateStr) {
-			if (!dateStr) return '';
-			var date = new Date(dateStr);
-			var now = new Date();
-			var diff = now - date;
-
-			if (diff < 24 * 60 * 60 * 1000) {
-				var hours = Math.floor(diff / (60 * 60 * 1000));
-				if (hours < 1) {
-					var minutes = Math.floor(diff / (60 * 1000));
-					return minutes < 1 ? '刚刚' : minutes + '分钟前';
-				}
-				return hours + '小时前';
-			}
-
-			if (diff < 7 * 24 * 60 * 60 * 1000) {
-				var days = Math.floor(diff / (24 * 60 * 60 * 1000));
-				return days + '天前';
-			}
-
-			var month = (date.getMonth() + 1).toString();
-			if (month.length < 2) month = '0' + month;
-			var day = date.getDate().toString();
-			if (day.length < 2) day = '0' + day;
-			return month + '-' + day;
-		},
-
-		formatDetailDate: function(dateStr) {
-			if (!dateStr) return '';
-			var date = new Date(dateStr);
-			var month = (date.getMonth() + 1).toString();
-			if (month.length < 2) month = '0' + month;
-			var day = date.getDate().toString();
-			if (day.length < 2) day = '0' + day;
-			var hour = date.getHours().toString();
-			if (hour.length < 2) hour = '0' + hour;
-			var minute = date.getMinutes().toString();
-			if (minute.length < 2) minute = '0' + minute;
-			return month + '-' + day + ' ' + hour + ':' + minute;
-		},
-
-		formatChartDate: function(timestamp) {
-			var date = new Date(timestamp);
-			var month = (date.getMonth() + 1).toString();
-			if (month.length < 2) month = '0' + month;
-			var day = date.getDate().toString();
-			if (day.length < 2) day = '0' + day;
-			return month + '-' + day;
-		},
-
-		getSegmentStyle: function(index) {
-			var self = this;
-			if (index >= self.chartData.length - 1) return {};
-
-			var dataLength = Math.max(self.chartData.length - 1, 1);
-			var x1 = (index / dataLength) * 90 + 5;
-			var y1 = ((Number(self.chartData[index].price) - self.chartMinPrice) / self.chartPriceRange * 80 + 10);
-			var x2 = ((index + 1) / dataLength) * 90 + 5;
-			var y2 = ((Number(self.chartData[index + 1].price) - self.chartMinPrice) / self.chartPriceRange * 80 + 10);
-
-			var dx = x2 - x1;
-			var dy = y2 - y1;
-			var length = Math.sqrt(dx * dx + dy * dy);
-			var angle = Math.atan2(dy, dx) * 180 / Math.PI;
-
-			// 使用内联样式字符串
-			return 'left:' + x1 + '%;top:' + (100 - y1) + '%;width:' + length + '%;transform:rotate(' + angle + 'deg);';
-		},
-
-		closeEditModal: function() {
-			this.showEditModal = false;
-			var self = this;
-			setTimeout(function() {
-				self.drawChart();
-			}, 100);
-		},
-
-		editRecord: function(record) {
-			this.editData = {
-				id: record.id,
-				price: record.price.toString(),
-				market_name: record.marketName
-			};
-			this.showEditModal = true;
-		},
-
-		showAddPriceModal: function() {
-			var self = this;
-			// 重置添加数据
-			self.addData = {
-				vegetable_id: self.vegetableId,
-				vegetable_name: self.detail ? self.detail.vegetable_name : '',
-				price: '',
-				market_name: self.selectedMarket !== '全部' ? self.selectedMarket : '',
-				province: '',
-				city: '',
-				district: '',
-				location_text: ''
-			};
-			self.addRegionValue = [];
-			self.showAddModal = true;
-		},
-
-		closeAddModal: function() {
-			this.showAddModal = false;
-			var self = this;
-			setTimeout(function() {
-				self.drawChart();
-			}, 100);
-		},
-
-		onAddRegionChange: function(e) {
-			this.addRegionValue = e.detail.value;
-			this.addData.province = e.detail.value[0];
-			this.addData.city = e.detail.value[1];
-			this.addData.district = e.detail.value[2];
-		},
-
-		selectAddMarket: function(name) {
-			this.addData.market_name = name;
-			this.showMarketPicker = false;
-		},
-
-		selectEditMarket: function(name) {
-			this.editData.market_name = name;
-			this.showEditMarketPicker = false;
-		},
-
-		confirmAdd: function() {
-			var self = this;
-
-			if (!self.addData.price || self.addData.price <= 0) {
-				uni.showToast({
-					title: '请输入有效价格',
-					icon: 'none'
-				});
-				return;
-			}
-
-			// 菜市场非必填
-			if (!self.addData.market_name.trim()) {
-				self.addData.market_name = '未命名菜市场';
-			}
-
-			// 组装位置文本
-			self.addData.location_text = self.addLocationText;
-
-			uni.showLoading({
-				title: '添加中...'
-			});
-
-			self.priceRecordObj.add(self.addData).then(function(res) {
-				if (res.errCode === 0) {
-					uni.showToast({
-						title: '添加成功',
-						icon: 'success'
-					});
-					self.closeAddModal();
-					self.loadData();
-				} else {
-					uni.showToast({
-						title: res.errMsg || '添加失败',
-						icon: 'none'
-					});
-				}
-			}).catch(function(e) {
-				console.log('Error:', e);
-				uni.showToast({
-					title: e.errMsg || '添加失败',
-					icon: 'none'
-				});
-			}).finally(function() {
-				uni.hideLoading();
-			});
-		},
-
-		confirmEdit: function() {
-			var self = this;
-
-			if (!self.editData.price || self.editData.price <= 0) {
-				uni.showToast({
-					title: '请输入有效价格',
-					icon: 'none'
-				});
-				return;
-			}
-
-			if (!self.editData.market_name.trim()) {
-				uni.showToast({
-					title: '请输入菜市场/超市名称',
-					icon: 'none'
-				});
-				return;
-			}
-
-			uni.showLoading({ title: '更新中...' });
-
-			self.priceRecordObj.update(self.editData.id, {
-				price: parseFloat(self.editData.price),
-				market_name: self.editData.market_name
-			}).then(function(res) {
-				if (res.errCode === 0) {
-					uni.showToast({
-						title: '更新成功',
-						icon: 'success'
-					});
-					self.closeEditModal();
-					self.loadData();
-				} else {
-					uni.showToast({
-						title: res.errMsg || '更新失败',
-						icon: 'none'
-					});
-				}
-			}).catch(function(e) {
-				console.log('Error:', e);
-				uni.showToast({
-					title: e.errMsg || '更新失败',
-					icon: 'none'
-				});
-			}).finally(function() {
-				uni.hideLoading();
-			});
-		},
-
-		deleteRecord: function(record) {
-			var self = this;
-
-			uni.showModal({
-				title: '确认删除',
-				content: '确定要删除这条记录吗？',
-				success: function(res) {
-					if (res.confirm) {
-						uni.showLoading({ title: '删除中...' });
-
-						self.priceRecordObj.delete(record.id).then(function(res) {
-							if (res.errCode === 0) {
-								uni.showToast({
-									title: '删除成功',
-									icon: 'success'
-								});
-								self.loadData();
-							} else {
-								uni.showToast({
-									title: res.errMsg || '删除失败',
-									icon: 'none'
-								});
-							}
-						}).catch(function(e) {
-							console.log('Error:', e);
-							uni.showToast({
-								title: e.errMsg || '删除失败',
-								icon: 'none'
-							});
-						}).finally(function() {
-							uni.hideLoading();
+						allRecords.push({
+							id: item.id,
+							marketName: marketRecord.marketName,
+							location: marketRecord.location,
+							province: marketRecord.province,
+							city: marketRecord.city,
+							district: marketRecord.district,
+							price: Number(item.price) || 0,
+							recordDate: item.recordDate || item.createTime || item.updateTime,
+							isLatest: j === history.length - 1,
+							remark: item.remark || '',
+							totalAmount: Number(item.total_amount) || 0
 						});
 					}
 				}
-			});
+
+				allRecords.sort(function(a, b) {
+					return new Date(b.recordDate).getTime() - new Date(a.recordDate).getTime();
+				});
+
+				if (self.selectedMarket === '全部') {
+					return allRecords;
+				}
+
+				return allRecords.filter(function(record) {
+					return record.marketName === self.selectedMarket;
+				});
+			},
+			chartData: function() {
+				var self = this;
+				if (!self.detail || !self.detail.records) {
+					return [];
+				}
+
+				var records = self.detail.records;
+				var dailyMap = {};
+				var marketRecord = null;
+				var history = [];
+				var i = 0;
+				var j = 0;
+				var item = null;
+				var itemDateValue = null;
+				var itemTime = 0;
+				var dateKey = '';
+
+				if (self.selectedMarket === '全部') {
+					for (i = 0; i < records.length; i++) {
+						history = records[i].history || [];
+						for (j = 0; j < history.length; j++) {
+							item = history[j];
+							itemDateValue = item.recordDate || item.createTime || item.updateTime;
+							itemTime = new Date(itemDateValue).getTime();
+							dateKey = buildDateKey(itemDateValue);
+
+							if (!dailyMap[dateKey] || itemTime > dailyMap[dateKey].date) {
+								dailyMap[dateKey] = {
+									_id: 'chart-point-' + dateKey,
+									price: Number(item.price) || 0,
+									date: itemTime,
+									marketName: records[i].marketName
+								};
+							}
+						}
+					}
+				} else {
+					for (i = 0; i < records.length; i++) {
+						if (records[i].marketName === self.selectedMarket) {
+							marketRecord = records[i];
+							break;
+						}
+					}
+
+					if (!marketRecord) {
+						return [];
+					}
+
+					history = marketRecord.history || [];
+					for (j = 0; j < history.length; j++) {
+						item = history[j];
+						itemDateValue = item.recordDate || item.createTime || item.updateTime;
+						itemTime = new Date(itemDateValue).getTime();
+						dateKey = buildDateKey(itemDateValue);
+
+						if (!dailyMap[dateKey] || itemTime > dailyMap[dateKey].date) {
+							dailyMap[dateKey] = {
+								_id: 'chart-point-' + self.selectedMarket + '-' + dateKey,
+								price: Number(item.price) || 0,
+								date: itemTime,
+								marketName: marketRecord.marketName
+							};
+						}
+					}
+				}
+
+				var sortedKeys = Object.keys(dailyMap).sort(function(a, b) {
+					return a.localeCompare(b);
+				});
+
+				var points = [];
+				for (i = 0; i < sortedKeys.length; i++) {
+					points.push(dailyMap[sortedKeys[i]]);
+				}
+				return points;
+			},
+			chartSubtitle: function() {
+				if (this.selectedMarket === '全部') {
+					return '全部菜市场 · 按日最新价';
+				}
+				return this.selectedMarket + ' · 按日最新价';
+			},
+			chartPriceRange: function() {
+				if (!this.chartData.length) return 1;
+				var prices = this.chartData.map(function(item) {
+					return Number(item.price) || 0;
+				});
+				var minPrice = Math.min.apply(null, prices);
+				var maxPrice = Math.max.apply(null, prices);
+				var range = maxPrice - minPrice || 1;
+				return range * 1.2;
+			},
+			chartMinPrice: function() {
+				if (!this.chartData.length) return 0;
+				var prices = this.chartData.map(function(item) {
+					return Number(item.price) || 0;
+				});
+				var minPrice = Math.min.apply(null, prices);
+				var maxPrice = Math.max.apply(null, prices);
+				var range = maxPrice - minPrice || 1;
+				return minPrice - range * 0.1;
+			},
+			chartAxisLabels: function() {
+				var labels = [];
+				for (var i = 0; i < 5; i++) {
+					labels.push((this.chartMinPrice + (this.chartPriceRange / 4) * i).toFixed(2));
+				}
+				return labels;
+			},
+			chartSegments: function() {
+				if (!this.chartData || this.chartData.length <= 1) {
+					return [];
+				}
+				return this.chartData.slice(0, -1);
+			}
+		},
+		onLoad: function(options) {
+			if (options && options.vegetable_name) {
+				this.vegetableName = decodeURIComponent(options.vegetable_name);
+			} else if (options && options.name) {
+				this.vegetableName = decodeURIComponent(options.name);
+			}
+			this.priceRecordObj = loginManager.getPriceRecordObj();
+			this.loadData();
+		},
+		onShow: function() {
+			if (this.hasLoaded) {
+				return;
+			}
+			this.loadData();
+		},
+		methods: {
+			toggleMenu: function(recordId) {
+				if (this.showMenuId === recordId) {
+					this.showMenuId = '';
+				} else {
+					this.showMenuId = recordId;
+				}
+			},
+			loadData: function() {
+				var self = this;
+				if (!self.vegetableName) {
+					self.loading = false;
+					return;
+				}
+				self.loading = true;
+
+				loginManager.callWithLogin(function() {
+					return self.priceRecordObj.get_detail(self.vegetableName);
+				}).then(function(res) {
+					if (res.errCode === 0) {
+						self.applyDetailData(res.data);
+					} else {
+						uni.showToast({
+							title: res.errMsg || '加载失败',
+							icon: 'none'
+						});
+					}
+				}).catch(function(error) {
+					console.log('Error:', error);
+					uni.showToast({
+						title: error.errMsg || '加载失败',
+						icon: 'none'
+					});
+				}).finally(function() {
+					self.loading = false;
+				});
+			},
+			selectMarket: function(market) {
+				this.selectedMarket = market;
+				var self = this;
+				setTimeout(function() {
+					self.measureChartPlot();
+				}, 60);
+			},
+			hasMarketName: function(name) {
+				return !!name;
+			},
+			measureChartPlot: function() {
+				var self = this;
+				if (!self.chartData.length) {
+					self.chartPlotWidth = 0;
+					self.chartPlotHeight = 0;
+					return;
+				}
+				uni.createSelectorQuery()
+					.in(self)
+					.select('.chart-lines-container')
+					.boundingClientRect(function(rect) {
+						if (rect) {
+							self.chartPlotWidth = rect.width || 0;
+							self.chartPlotHeight = rect.height || 0;
+						}
+					})
+					.exec();
+			},
+			getAxisBottom: function(index) {
+				return 10 + index * 20;
+			},
+			getChartPosition: function(index) {
+				var dataLength = Math.max(this.chartData.length - 1, 1);
+				var ratioX = (index / dataLength) * 0.9 + 0.05;
+				var ratioY = ((Number(this.chartData[index].price) - this.chartMinPrice) / this.chartPriceRange) *
+					0.66 + 0.14;
+
+				if (this.chartPlotWidth > 0 && this.chartPlotHeight > 0) {
+					return {
+						x: ratioX * this.chartPlotWidth,
+						y: ratioY * this.chartPlotHeight,
+						unit: 'px'
+					};
+				}
+
+				return {
+					x: ratioX * 100,
+					y: ratioY * 100,
+					unit: '%'
+				};
+			},
+			getSegmentStyle: function(index) {
+				var start = this.getChartPosition(index);
+				var end = this.getChartPosition(index + 1);
+				var x1 = start.x;
+				var y1 = start.y;
+				var x2 = end.x;
+				var y2 = end.y;
+				var unit = start.unit;
+				var dx = x2 - x1;
+				var dy = y2 - y1;
+				var length = Math.sqrt(dx * dx + dy * dy);
+				var angle = Math.atan2(dy, dx) * 180 / Math.PI;
+
+				return 'left:' + x1 + unit + ';bottom:' + y1 + unit + ';width:' + length + unit +
+					';transform:rotate(' + (-angle) + 'deg);';
+			},
+			getPointStyle: function(point) {
+				var index = this.chartData.indexOf(point);
+				if (index === -1) {
+					return '';
+				}
+				var position = this.getChartPosition(index);
+				return 'left:' + position.x + position.unit + ';bottom:' + position.y + position.unit + ';';
+			},
+			shouldShowDate: function(point) {
+				var index = this.chartData.indexOf(point);
+				if (index === -1) {
+					return false;
+				}
+				var step = Math.max(Math.ceil(this.chartData.length / 5), 1);
+				return index % step === 0 || index === this.chartData.length - 1;
+			},
+			formatPrice: function(price) {
+				return uiHelper.formatPrice(price);
+			},
+			formatDetailDate: function(dateStr) {
+				return uiHelper.formatMonthDayTime(dateStr);
+			},
+			formatChartDate: function(timestamp) {
+				return uiHelper.formatMonthDay(timestamp);
+			},
+			applyDetailData: function(detailData) {
+				if (!detailData) {
+					return;
+				}
+				this.detail = detailData;
+				this.vegetableName = detailData.vegetable_name || this.vegetableName;
+				this.marketList = (detailData.records || [])
+					.map(function(record) {
+						return record.marketName;
+					})
+					.filter(this.hasMarketName);
+				this.hasLoaded = true;
+				if (this.selectedMarket !== '全部') {
+					var exists = false;
+					for (var i = 0; i < (detailData.records || []).length; i++) {
+						if (detailData.records[i].marketName === this.selectedMarket) {
+							exists = true;
+							break;
+						}
+					}
+					if (!exists) {
+						this.selectedMarket = '全部';
+					}
+				}
+				var self = this;
+				setTimeout(function() {
+					self.measureChartPlot();
+				}, 80);
+			},
+			showAddPriceModal: function() {
+				this.addFormData = {
+					vegetable_name: this.detail ? this.detail.vegetable_name : this.vegetableName,
+					category: this.detail && this.detail.category ? this.detail.category : '其他',
+					market_name: this.selectedMarket !== '全部' ? this.selectedMarket : ''
+				};
+				this.showAddModal = true;
+			},
+			closeAddModal: function() {
+				this.showAddModal = false;
+				this.addFormData = {};
+				var self = this;
+				setTimeout(function() {
+					self.measureChartPlot();
+				}, 80);
+			},
+			handleAddSubmit: function(formData) {
+				var self = this;
+				uni.showLoading({
+					title: '添加中...'
+				});
+
+				loginManager.callWithLogin(function() {
+					return self.priceRecordObj.add(formData);
+				}).then(function(res) {
+					if (res.errCode === 0) {
+						uni.showToast({
+							title: '添加成功',
+							icon: 'success'
+						});
+						self.closeAddModal();
+						self.loadData();
+					} else {
+						uni.showToast({
+							title: res.errMsg || '添加失败',
+							icon: 'none'
+						});
+					}
+				}).catch(function(error) {
+					console.log('Error:', error);
+					uni.showToast({
+						title: error.errMsg || '添加失败',
+						icon: 'none'
+					});
+				}).finally(function() {
+					uni.hideLoading();
+				});
+			},
+			editRecord: function(record) {
+				this.showMenuId = '';
+				this.editRecordId = record.id;
+				this.editFormData = {
+					vegetable_name: this.detail ? this.detail.vegetable_name : this.vegetableName,
+					category: this.detail && this.detail.category ? this.detail.category : '其他',
+					price: record.price,
+					market_name: record.marketName || '',
+					province: record.province || '',
+					city: record.city || '',
+					district: record.district || '',
+					location_text: record.location || '',
+					total_amount: record.totalAmount || '',
+					remark: record.remark || ''
+				};
+				this.showEditModal = true;
+			},
+			closeEditModal: function() {
+				this.showEditModal = false;
+				this.editRecordId = '';
+				this.editFormData = {};
+				this.showMenuId = '';
+				var self = this;
+				setTimeout(function() {
+					self.measureChartPlot();
+				}, 80);
+			},
+			handleEditSubmit: function(formData) {
+				var self = this;
+				self.showMenuId = '';
+				uni.showLoading({
+					title: '更新中...'
+				});
+
+				var updateData = {
+					category: formData.category || '其他',
+					price: parseFloat(formData.price),
+					market_name: formData.market_name || '',
+					province: formData.province || '',
+					city: formData.city || '',
+					district: formData.district || '',
+					location_text: formData.location_text || '',
+					remark: formData.remark || '',
+					total_amount: formData.total_amount ? parseFloat(formData.total_amount) : null
+				};
+
+				loginManager.callWithLogin(function() {
+					return self.priceRecordObj.update(self.editRecordId, updateData);
+				}).then(function(res) {
+					if (res.errCode === 0) {
+						uni.showToast({
+							title: '更新成功',
+							icon: 'success'
+						});
+						self.closeEditModal();
+						self.loadData();
+					} else {
+						uni.showToast({
+							title: res.errMsg || '更新失败',
+							icon: 'none'
+						});
+					}
+				}).catch(function(error) {
+					console.log('Error:', error);
+					uni.showToast({
+						title: error.errMsg || '更新失败',
+						icon: 'none'
+					});
+				}).finally(function() {
+					uni.hideLoading();
+				});
+			},
+			// 当记录为空时返回上一页或首页
+			goBackWhenEmpty: function() {
+				console.log('goBackWhenEmpty 被调用');
+				uni.showToast({
+					title: '已删除全部记录',
+					icon: 'none'
+				});
+				setTimeout(function() {
+					uni.navigateBack({
+						delta: 1,
+						fail: function() {
+							uni.reLaunch({
+								url: '/pages/index/index'
+							});
+						}
+					});
+				}, 1500);
+			},
+
+			deleteRecord: function(record) {
+					var self = this;
+					self.showMenuId = '';
+					uni.showModal({
+							title: '确认删除1',
+							content: '确定要删除这条记录吗？',
+							success: function(res) {
+								if (!res.confirm) {
+									return;
+								}
+
+								uni.showLoading({
+									title: '删除中...'
+								});
+
+								loginManager.callWithLogin(function() {
+									return self.priceRecordObj.delete(record.id);
+								}).then(function(deleteRes) {
+									console.log('11', deleteRes)
+									if (deleteRes.errCode !== 0) {
+										uni.showToast({
+											title: deleteRes.errMsg || '删除失败',
+											icon: 'none'
+										});
+										return;
+									}
+
+									uni.showToast({
+										title: '删除成功',
+										icon: 'success'
+									});
+
+									return loginManager.callWithLogin(function() {
+										return self.priceRecordObj.get_detail(self.vegetableName);
+									}).then(function(detailRes) {
+										console.log('删除后查询详情结果:', detailRes);
+										console.log('errCode:', detailRes.errCode);
+										console.log('判断条件:', detailRes.errCode === 'NOT_FOUND');
+										// 判断是否没有记录了
+										if (detailRes.errCode === 'NOT_FOUND' || !detailRes.data ||
+											(detailRes.data.records && detailRes.data.records
+												.length === 0)) {
+											console.log('触发返回上一页');
+											self.goBackWhenEmpty();
+											return;
+										}
+
+										var records = detailRes.data.records || [];
+										var totalRecords = 0;
+										for (var i = 0; i < records.length; i++) {
+											totalRecords += (records[i].history || []).length;
+										}
+
+										if (totalRecords === 0) {
+											self.goBackWhenEmpty();
+											return;
+										}
+
+										self.loadData();
+									});
+								}).catch(function(error) {
+									console.log('Error:', error);
+									// 如果是"暂无记录"错误，说明删除了最后一条记录，返回上一页
+									// 检查是否是"暂无记录"错误
+									var errorStr = JSON.stringify(error) + (error.errMsg || '') + (error
+										.message || '') + (error.errCode || '');
+									if (errorStr.indexOf('暂无') > -1 || errorStr.indexOf('NOT_FOUND') > -
+										1 || errorStr.indexOf('not_found') > -1) {
+										console.log('检测到暂无记录错误，准备返回');
+										self.goBackWhenEmpty();
+										return;
+									}
+									uni.showToast({
+										title: error.errMsg || '删除失败',
+										icon: 'none'
+									});
+								}).finally(function() {
+									uni.hideLoading();
+								});
+					}
+					});
+							},
+			getCategoryEmoji: function(category) {
+				var emojiMap = {
+					'叶菜类': '🥬',
+					'根茎类': '🥕',
+					'瓜果类': '🍅',
+					'豆类': '🫘',
+					'葱姜蒜': '🧄',
+					'菌菇类': '🍄',
+					'肉类': '🥩',
+					'海鲜类': '🦐',
+					'蛋类': '🥚',
+					'豆制品': '🧈',
+					'水果类': '🍎',
+					'其他': '🛒'
+				};
+				return emojiMap[category] || '🛒';
+			},
+			getPriceInteger: function(price) {
+				return uiHelper.getPriceParts(price).integer;
+			},
+			getPriceDecimal: function(price) {
+				return uiHelper.getPriceParts(price).decimal;
+			}
 		}
-	},
-	// 分享配置
-	onShareAppMessage: function() {
-		return {
-			title: this.vegetableName + ' 最低价 ¥' + (this.detail ? this.formatPrice(this.detail.minPrice) : '0.00'),
-			path: '/pages/detail/detail?vegetable_id=' + this.vegetableId + '&name=' + encodeURIComponent(this.vegetableName),
-			imageUrl: ''
-		};
 	}
-}
 </script>
 
 <style scoped>
-.container {
-	min-height: 100vh;
-	background-color: #F5F5F5;
-}
-
-.loading {
-	text-align: center;
-	padding: 100rpx 0;
-	color: #999;
-}
-
-.empty {
-	text-align: center;
-	padding: 100rpx 0;
-	color: #999;
-}
-
-.detail {
-	padding-bottom: 120rpx;
-}
-
-.header {
-	background-color: #4CAF50;
-	padding: 40rpx 30rpx;
-	color: #fff;
-}
-
-.vegetable-name {
-	font-size: 48rpx;
-	font-weight: bold;
-	display: block;
-	margin-bottom: 30rpx;
-}
-
-.min-price-card {
-	background-color: rgba(255, 255, 255, 0.2);
-	border-radius: 16rpx;
-	padding: 24rpx 30rpx;
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-}
-
-.min-info {
-	display: flex;
-	flex-direction: column;
-	gap: 8rpx;
-}
-
-.min-price-card .label {
-	font-size: 26rpx;
-	opacity: 0.9;
-}
-
-.min-price-card .market {
-	font-size: 24rpx;
-	opacity: 0.8;
-}
-
-.min-price-card .price {
-	font-size: 56rpx;
-	font-weight: bold;
-}
-
-/* 筛选器 */
-.filter-section {
-	background-color: #fff;
-	padding: 20rpx 0;
-	border-bottom: 1rpx solid #EEE;
-}
-
-.filter-tabs {
-	display: flex;
-	white-space: nowrap;
-	padding: 0 20rpx;
-}
-
-.filter-tab {
-	display: inline-block;
-	padding: 12rpx 24rpx;
-	margin-right: 16rpx;
-	font-size: 28rpx;
-	color: #666;
-	background-color: #F5F5F5;
-	border-radius: 20rpx;
-}
-
-.filter-tab.active {
-	background-color: #4CAF50;
-	color: #fff;
-}
-
-/* 图表 */
-.chart-section {
-	background-color: #fff;
-	margin: 20rpx 30rpx;
-	border-radius: 16rpx;
-	padding: 30rpx 0;
-}
-
-.chart-header {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	padding: 0 30rpx 20rpx;
-}
-
-.chart-title {
-	font-size: 28rpx;
-	font-weight: bold;
-	color: #333;
-}
-
-.chart-subtitle {
-	font-size: 24rpx;
-	color: #999;
-}
-
-.css-chart {
-	position: relative;
-	height: 400rpx;
-	padding: 30rpx 50rpx 40rpx 50rpx;
-}
-
-.chart-y-axis {
-	position: absolute;
-	left: 0;
-	top: 30rpx;
-	bottom: 40rpx;
-	width: 40rpx;
-}
-
-.y-label {
-	position: absolute;
-	left: 5rpx;
-	font-size: 20rpx;
-	color: #999;
-	transform: translateY(50%);
-}
-
-.chart-lines {
-	position: absolute;
-	left: 50rpx;
-	right: 30rpx;
-	top: 30rpx;
-	bottom: 40rpx;
-}
-
-.chart-line {
-	position: absolute;
-	left: 0;
-	right: 0;
-	height: 1rpx;
-	background-color: #EEEEEE;
-}
-
-.test-line {
-	position: absolute;
-	height: 4rpx;
-}
-
-.chart-lines-container {
-	position: absolute;
-	left: 50rpx;
-	right: 30rpx;
-	top: 30rpx;
-	bottom: 40rpx;
-}
-
-.chart-line-segment {
-	position: absolute;
-	height: 4rpx;
-	background-color: #4CAF50;
-	border-radius: 2rpx;
-	min-width: 2rpx;
-	transform-origin: 0 50%;
-	-webkit-transform-origin: 0 50%;
-}
-
-.chart-segments {
-	position: absolute;
-	left: 50rpx;
-	right: 30rpx;
-	top: 30rpx;
-	bottom: 40rpx;
-}
-
-.chart-segment {
-	position: absolute;
-	height: 3rpx;
-	background-color: #4CAF50;
-	transform-origin: 0 50%;
-	min-width: 1rpx;
-}
-
-.chart-points {
-	position: absolute;
-	left: 50rpx;
-	right: 30rpx;
-	top: 30rpx;
-	bottom: 40rpx;
-}
-
-.chart-point {
-	position: absolute;
-	transform: translate(-50%, 50%);
-}
-
-.point-dot {
-	width: 16rpx;
-	height: 16rpx;
-	background-color: #4CAF50;
-	border-radius: 50%;
-	border: 4rpx solid #fff;
-	box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.15);
-}
-
-.point-label {
-	position: absolute;
-	top: -30rpx;
-	left: 50%;
-	transform: translateX(-50%);
-	font-size: 22rpx;
-	color: #FF5722;
-	font-weight: bold;
-	white-space: nowrap;
-}
-
-.point-date {
-	position: absolute;
-	bottom: -30rpx;
-	left: 50%;
-	transform: translateX(-50%);
-	font-size: 20rpx;
-	color: #999;
-	white-space: nowrap;
-}
-
-.chart-canvas {
-	display: none;
-}
-
-.records-section {
-	padding: 30rpx;
-}
-
-.section-title {
-	font-size: 32rpx;
-	font-weight: bold;
-	color: #333;
-	display: block;
-	margin-bottom: 20rpx;
-}
-
-.record-list {
-	display: flex;
-	flex-direction: column;
-	gap: 20rpx;
-}
-
-.record-item {
-	background-color: #fff;
-	border-radius: 16rpx;
-	padding: 30rpx;
-	position: relative;
-}
-
-.record-item.min-price {
-	border: 2rpx solid #FF5722;
-}
-
-.record-header {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	margin-bottom: 16rpx;
-}
-
-.market-name {
-	font-size: 32rpx;
-	font-weight: bold;
-	color: #333;
-}
-
-.tags {
-	display: flex;
-	gap: 12rpx;
-	align-items: center;
-}
-
-.min-tag {
-	background-color: #FF5722;
-	color: #fff;
-	font-size: 22rpx;
-	padding: 6rpx 16rpx;
-	border-radius: 8rpx;
-}
-
-.latest-tag {
-	background-color: #4CAF50;
-	color: #fff;
-	font-size: 22rpx;
-	padding: 6rpx 16rpx;
-	border-radius: 8rpx;
-}
-
-.record-body {
-	display: flex;
-	align-items: center;
-	gap: 20rpx;
-	margin-bottom: 12rpx;
-}
-
-.record-item .price {
-	font-size: 44rpx;
-	font-weight: bold;
-	color: #FF5722;
-}
-
-.location {
-	font-size: 24rpx;
-	color: #4CAF50;
-	background-color: #E8F5E9;
-	padding: 6rpx 16rpx;
-	border-radius: 8rpx;
-}
-
-.record-footer {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-}
-
-.date {
-	font-size: 24rpx;
-	color: #999;
-}
-
-.record-footer .actions {
-	display: flex;
-	gap: 16rpx;
-}
-
-.edit-btn {
-	padding: 10rpx 20rpx;
-	background-color: #4CAF50;
-	color: #fff;
-	font-size: 24rpx;
-	border: none;
-	border-radius: 8rpx;
-}
-
-.delete-btn {
-	padding: 10rpx 20rpx;
-	background-color: #F44336;
-	color: #fff;
-	font-size: 24rpx;
-	border: none;
-	border-radius: 8rpx;
-}
-
-.bottom-actions {
-	position: fixed;
-	bottom: 0;
-	left: 0;
-	right: 0;
-	padding: 20rpx 30rpx;
-	background-color: #fff;
-	border-top: 1rpx solid #EEE;
-	display: flex;
-	gap: 20rpx;
-}
-
-.action-btn {
-	flex: 1;
-	height: 80rpx;
-	border-radius: 40rpx;
-	font-size: 30rpx;
-	border: none;
-}
-
-.add-price-btn {
-	background-color: #4CAF50;
-	color: #fff;
-}
-
-.share-btn {
-	background-color: #fff;
-	color: #4CAF50;
-	border: 2rpx solid #4CAF50;
-}
-
-/* 弹窗样式 */
-.modal-mask {
-	position: fixed;
-	top: 0;
-	left: 0;
-	right: 0;
-	bottom: 0;
-	background-color: rgba(0, 0, 0, 0.5);
-	z-index: 1000;
-	display: flex;
-	align-items: flex-end;
-}
-
-.modal-content {
-	width: 100%;
-	max-height: 70vh;
-	background-color: #fff;
-	border-radius: 32rpx 32rpx 0 0;
-	display: flex;
-	flex-direction: column;
-	position: relative;
-	z-index: 1001;
-	overflow: hidden;
-}
-
-.modal-header {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	padding: 30rpx;
-	border-bottom: 1rpx solid #EEE;
-}
-
-.modal-title {
-	font-size: 32rpx;
-	font-weight: bold;
-	color: #333;
-}
-
-.modal-close {
-	font-size: 28rpx;
-	color: #4CAF50;
-}
-
-/* 编辑表单 */
-.edit-form-scroll {
-	max-height: 60vh;
-}
-
-.edit-form {
-	padding: 30rpx;
-}
-
-.form-item {
-	margin-bottom: 30rpx;
-}
-
-.form-label {
-	display: block;
-	font-size: 28rpx;
-	color: #666;
-	margin-bottom: 12rpx;
-}
-
-.form-input {
-	width: 100%;
-	height: 80rpx;
-	background-color: #F5F5F5;
-	border-radius: 8rpx;
-	padding: 0 20rpx;
-	font-size: 28rpx;
-	box-sizing: border-box;
-}
-
-.submit-btn {
-	width: 100%;
-	height: 80rpx;
-	background-color: #4CAF50;
-	color: #fff;
-	font-size: 30rpx;
-	border-radius: 40rpx;
-	border: none;
-}
-
-.input-wrapper {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	background-color: #F5F5F5;
-	border-radius: 8rpx;
-	padding: 0 20rpx;
-}
-
-.input-placeholder {
-	color: #999;
-}
-
-.market-input {
-	flex: 1;
-	background-color: transparent;
-	padding: 0;
-}
-
-.disabled {
-	background-color: #EEEEEE;
-	color: #999;
-}
-
-.input-with-btn {
-	display: flex;
-	align-items: center;
-	gap: 16rpx;
-}
-
-.input-with-btn .form-input {
-	flex: 1;
-	background-color: #F5F5F5;
-}
-
-.select-btn {
-	padding: 10rpx 24rpx;
-	background-color: #4CAF50;
-	color: #fff;
-	font-size: 26rpx;
-	border: none;
-	border-radius: 8rpx;
-	white-space: nowrap;
-}
-
-/* 菜市场选择弹窗 */
-.picker-overlay {
-	position: absolute;
-	top: 0;
-	left: 0;
-	right: 0;
-	bottom: 0;
-	background-color: rgba(0, 0, 0, 0.5);
-	display: flex;
-	align-items: flex-end;
-}
-
-.picker-overlay-fixed {
-	position: fixed;
-	top: 0;
-	left: 0;
-	right: 0;
-	bottom: 0;
-	background-color: rgba(0, 0, 0, 0.5);
-	z-index: 2000;
-	display: flex;
-	align-items: flex-end;
-}
-
-.picker-content {
-	width: 100%;
-	max-height: 50vh;
-	background-color: #fff;
-	border-radius: 32rpx 32rpx 0 0;
-	display: flex;
-	flex-direction: column;
-}
-
-.picker-header {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	padding: 30rpx;
-	border-bottom: 1rpx solid #EEE;
-}
-
-.picker-title {
-	font-size: 32rpx;
-	font-weight: bold;
-	color: #333;
-}
-
-.picker-close {
-	font-size: 28rpx;
-	color: #4CAF50;
-}
-
-.vegetable-list {
-	flex: 1;
-	padding: 20rpx 30rpx;
-}
-
-.vegetable-item {
-	padding: 24rpx 0;
-	border-bottom: 1rpx solid #F5F5F5;
-	font-size: 30rpx;
-	color: #333;
-}
-
-.vegetable-item:last-child {
-	border-bottom: none;
-}
-
-.empty-market {
-	padding: 60rpx 0;
-	text-align: center;
-	font-size: 28rpx;
-	color: #999;
-}
+	.container {
+		min-height: 100vh;
+		background: #F5F7F5;
+	}
+
+	.state-wrap {
+		padding: 240rpx 40rpx 80rpx;
+		text-align: center;
+	}
+
+	.state-text {
+		font-size: 28rpx;
+		color: #AAA;
+	}
+
+	.detail-page {
+		padding: 20rpx 20rpx 160rpx;
+	}
+
+	/* Hero 卡片 */
+	.hero-card {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 16rpx;
+		padding: 24rpx;
+		border-radius: 20rpx;
+		background: #fff;
+		box-shadow: 0 4rpx 20rpx rgba(0, 0, 0, 0.06);
+	}
+
+	.hero-left {
+		flex: 1;
+		display: flex;
+		align-items: center;
+		gap: 16rpx;
+		min-width: 0;
+	}
+
+	.hero-emoji {
+		width: 80rpx;
+		height: 80rpx;
+		border-radius: 16rpx;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		font-size: 44rpx;
+		background: linear-gradient(135deg, #F0FDF4 0%, #E8F5E9 100%);
+		flex-shrink: 0;
+	}
+
+	.hero-text {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.vegetable-name {
+		font-size: 32rpx;
+		font-weight: bold;
+		color: #333;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+		word-break: break-all;
+		line-height: 1.3;
+	}
+
+	.hero-meta {
+		font-size: 24rpx;
+		color: #999;
+		margin-top: 4rpx;
+	}
+
+	.hero-right {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		padding: 12rpx 16rpx;
+		border-radius: 16rpx;
+		background: linear-gradient(135deg, #FFF9F5 0%, #FFF4EB 100%);
+		flex-shrink: 0;
+		min-width: 140rpx;
+	}
+
+	.min-label {
+		font-size: 20rpx;
+		color: #FF8A50;
+		letter-spacing: 2rpx;
+	}
+
+	.hero-price-row {
+		display: flex;
+		align-items: baseline;
+		justify-content: center;
+		margin: 4rpx 0;
+	}
+
+	.price-symbol {
+		font-size: 20rpx;
+		color: #FF5722;
+		font-weight: 600;
+	}
+
+	.price-integer {
+		font-size: 40rpx;
+		font-weight: 800;
+		color: #FF5722;
+		line-height: 1;
+	}
+
+	.price-decimal {
+		font-size: 22rpx;
+		font-weight: 700;
+		color: #FF5722;
+	}
+
+	.hero-market {
+		font-size: 20rpx;
+		color: #AAA;
+		margin-top: 2rpx;
+	}
+
+	/* 历史最高价格卡片 */
+	.hero-right-max {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		padding: 12rpx 16rpx;
+		border-radius: 16rpx;
+		background: linear-gradient(135deg, #FFF0F0 0%, #FFEBEB 100%);
+		flex-shrink: 0;
+		min-width: 140rpx;
+	}
+
+	.max-label {
+		font-size: 20rpx;
+		color: #FF3B30;
+		letter-spacing: 2rpx;
+	}
+
+	.price-symbol-max {
+		color: #FF3B30;
+	}
+
+	.price-integer-max {
+		color: #FF3B30;
+	}
+
+	.price-decimal-max {
+		color: #FF3B30;
+	}
+
+	/* 筛选标签 */
+	.filter-section {
+		margin-top: 16rpx;
+		padding: 16rpx 20rpx;
+		border-radius: 20rpx;
+		background: #fff;
+		box-shadow: 0 4rpx 20rpx rgba(0, 0, 0, 0.06);
+	}
+
+	.filter-tabs {
+		white-space: nowrap;
+	}
+
+	.filter-tab {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		padding: 10rpx 20rpx;
+		margin-right: 12rpx;
+		border-radius: 20rpx;
+		background: #F5F5F5;
+		color: #666;
+		font-size: 26rpx;
+	}
+
+	.filter-tab:last-child {
+		margin-right: 0;
+	}
+
+	.filter-tab.active {
+		background: linear-gradient(135deg, #00C853 0%, #00E676 100%);
+		color: #fff;
+		font-weight: 600;
+	}
+
+	/* 图表区域 */
+	.chart-section {
+		margin-top: 16rpx;
+		padding: 24rpx 20rpx 20rpx;
+		border-radius: 20rpx;
+		background: #fff;
+		box-shadow: 0 4rpx 20rpx rgba(0, 0, 0, 0.06);
+	}
+
+	.chart-header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 16rpx;
+	}
+
+	.chart-title {
+		font-size: 28rpx;
+		font-weight: bold;
+		color: #333;
+	}
+
+	.chart-subtitle {
+		font-size: 24rpx;
+		color: #999;
+	}
+
+	.css-chart {
+		position: relative;
+		height: 400rpx;
+		padding: 20rpx 20rpx 20rpx 60rpx;
+	}
+
+	.chart-y-axis {
+		position: absolute;
+		left: 0;
+		top: 30rpx;
+		bottom: 50rpx;
+		width: 60rpx;
+	}
+
+	.y-label {
+		position: absolute;
+		left: 0;
+		font-size: 20rpx;
+		color: #CCC;
+		transform: translateY(50%);
+	}
+
+	.chart-lines,
+	.chart-lines-container,
+	.chart-points {
+		position: absolute;
+		left: 64rpx;
+		right: 16rpx;
+		top: 34rpx;
+		bottom: 54rpx;
+	}
+
+	.chart-line {
+		position: absolute;
+		left: 0;
+		right: 0;
+		height: 1rpx;
+		background: #F0F0F0;
+	}
+
+	.chart-line-segment {
+		position: absolute;
+		height: 4rpx;
+		border-radius: 2rpx;
+		background: linear-gradient(90deg, #00C853 0%, #00E676 100%);
+		transform-origin: 0 50%;
+	}
+
+	.chart-point {
+		position: absolute;
+		transform: translate(-50%, 50%);
+	}
+
+	.point-dot {
+		width: 12rpx;
+		height: 12rpx;
+		border-radius: 50%;
+		background: #00C853;
+		border: 3rpx solid #fff;
+		box-shadow: 0 2rpx 8rpx rgba(0, 200, 83, 0.3);
+	}
+
+	.point-label {
+		position: absolute;
+		top: -30rpx;
+		left: 50%;
+		transform: translateX(-50%);
+		padding: 4rpx 10rpx;
+		border-radius: 8rpx;
+		background: #FF5722;
+		color: #fff;
+		font-size: 20rpx;
+		font-weight: bold;
+		white-space: nowrap;
+		box-shadow: 0 2rpx 8rpx rgba(255, 87, 34, 0.3);
+	}
+
+	.point-date {
+		position: absolute;
+		bottom: -32rpx;
+		left: 50%;
+		transform: translateX(-50%);
+		font-size: 20rpx;
+		color: #CCC;
+		white-space: nowrap;
+	}
+
+	/* 记录列表 */
+	.records-section {
+		margin-top: 16rpx;
+		padding: 24rpx 0 20rpx;
+		border-radius: 20rpx;
+		background: transparent;
+		box-shadow: none;
+	}
+
+	.section-title {
+		display: flex;
+		align-items: center;
+		gap: 8rpx;
+		margin-bottom: 16rpx;
+		padding: 0 4rpx;
+		font-size: 26rpx;
+		font-weight: 600;
+		color: #666;
+	}
+
+	.title-icon {
+		font-size: 24rpx;
+	}
+
+	.record-list {
+		display: flex;
+		flex-direction: column;
+		gap: 16rpx;
+	}
+
+	.record-item {
+		position: relative;
+		z-index: 1;
+		background: #fff;
+		border-radius: 24rpx;
+		border: 1rpx solid rgba(60, 60, 67, 0.08);
+		box-shadow: 0 8rpx 24rpx rgba(15, 23, 42, 0.04);
+		overflow: visible;
+	}
+
+	.record-item.menu-active {
+		z-index: 12;
+	}
+
+	.record-item:active {
+		box-shadow: 0 4rpx 14rpx rgba(15, 23, 42, 0.03);
+	}
+
+	.record-card {
+		display: flex;
+		align-items: center;
+		padding: 24rpx 22rpx;
+		gap: 18rpx;
+		position: relative;
+	}
+
+	.record-left {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.market-name {
+		font-size: 28rpx;
+		font-weight: 600;
+		color: #1C1C1E;
+		margin-bottom: 10rpx;
+		display: -webkit-box;
+		-webkit-line-clamp: 1;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+	}
+
+	.record-card .price-info {
+		display: flex;
+		align-items: baseline;
+		flex-wrap: wrap;
+		gap: 14rpx;
+	}
+
+	.record-card .price-group {
+		display: flex;
+		align-items: baseline;
+		gap: 2rpx;
+	}
+
+	.price-label {
+		font-size: 22rpx;
+		color: #8E8E93;
+	}
+
+	.record-card .price-currency {
+		font-size: 20rpx;
+		color: #FF6A3D;
+		font-weight: 600;
+	}
+
+	.record-card .price-integer {
+		font-size: 38rpx;
+		font-weight: 800;
+		color: #FF6A3D;
+		line-height: 1;
+		letter-spacing: -1rpx;
+	}
+
+	.record-card .price-decimal {
+		font-size: 22rpx;
+		font-weight: 700;
+		color: #FF6A3D;
+	}
+
+	.total-group {
+		display: flex;
+		align-items: baseline;
+		gap: 4rpx;
+		padding: 6rpx 12rpx;
+		border-radius: 999rpx;
+		background: #F2F2F7;
+	}
+
+	.total-label {
+		font-size: 20rpx;
+		color: #8E8E93;
+	}
+
+	.total-amount {
+		font-size: 24rpx;
+		font-weight: 600;
+		color: #34C759;
+	}
+
+	.record-right {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 8rpx;
+		flex-shrink: 0;
+		min-width: 124rpx;
+	}
+
+	.record-tags {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 6rpx;
+	}
+
+	.record-tag {
+		padding: 4rpx 12rpx;
+		border-radius: 999rpx;
+		font-size: 20rpx;
+		font-weight: 600;
+		white-space: nowrap;
+	}
+
+	.min-tag {
+		background: rgba(255, 149, 0, 0.12);
+		color: #FF9500;
+	}
+
+	.max-tag {
+		background: rgba(255, 59, 48, 0.12);
+		color: #FF3B30;
+	}
+
+	.latest-tag {
+		background: rgba(52, 199, 89, 0.12);
+		color: #34C759;
+	}
+
+	.record-date {
+		font-size: 22rpx;
+		color: #8E8E93;
+	}
+
+	.more-btn {
+		position: relative;
+		z-index: 2;
+		width: 44rpx;
+		height: 44rpx;
+		border-radius: 50%;
+		background: #F2F2F7;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		margin-left: 2rpx;
+		flex-shrink: 0;
+		border: 1rpx solid rgba(60, 60, 67, 0.08);
+		transition: background-color 0.14s ease;
+	}
+
+	.more-btn.menu-open {
+		z-index: 13;
+		background: #E9E9EF;
+	}
+
+	.more-icon {
+		font-size: 26rpx;
+		color: #8E8E93;
+		line-height: 1;
+		letter-spacing: -3rpx;
+	}
+
+	.action-menu {
+		position: absolute;
+		right: 0;
+		top: 56rpx;
+		z-index: 14;
+		background: #fff;
+		border-radius: 18rpx;
+		box-shadow: 0 16rpx 36rpx rgba(15, 23, 42, 0.12);
+		overflow: hidden;
+		min-width: 160rpx;
+		padding: 8rpx 0;
+		opacity: 0;
+		pointer-events: none;
+		transform: translate3d(0, -10rpx, 0);
+		transform-origin: top right;
+		transition: opacity 0.14s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
+		will-change: opacity, transform;
+		backface-visibility: hidden;
+	}
+
+	.action-menu.visible {
+		opacity: 1;
+		pointer-events: auto;
+		transform: translate3d(0, 0, 0);
+	}
+
+	.action-menu.menu-up {
+		top: auto;
+		bottom: 56rpx;
+		transform-origin: bottom right;
+	}
+
+	.menu-item {
+		display: flex;
+		align-items: center;
+		gap: 12rpx;
+		padding: 24rpx 24rpx;
+		font-size: 28rpx;
+		color: #333;
+		white-space: nowrap;
+	}
+
+	.menu-item:active {
+		background: #F8F8F8;
+	}
+
+	.menu-item-delete {
+		color: #F44;
+	}
+
+	.menu-icon {
+		font-size: 32rpx;
+	}
+
+	.remark-row {
+		margin: 0 22rpx 20rpx;
+		padding: 14rpx 0 0;
+		border-top: 1rpx solid #F2F2F7;
+	}
+
+	.remark-text {
+		font-size: 24rpx;
+		line-height: 1.6;
+		color: #6D6D72;
+	}
+
+	/* 底部按钮 */
+	.bottom-actions {
+		position: fixed;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		z-index: 20;
+		padding: 16rpx 20rpx calc(16rpx + env(safe-area-inset-bottom));
+		background: #fff;
+		border-top: 1rpx solid #F0F0F0;
+	}
+
+	.primary-btn {
+		width: 100%;
+		height: 88rpx;
+		border-radius: 20rpx;
+		border: none;
+		background: linear-gradient(135deg, #00C853 0%, #00E676 100%);
+		color: #fff;
+		font-size: 30rpx;
+		font-weight: bold;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 8rpx;
+		box-shadow: 0 8rpx 24rpx rgba(0, 200, 83, 0.3);
+	}
+
+	.btn-icon {
+		font-size: 32rpx;
+		line-height: 1;
+	}
+
+	.btn-hover {
+		opacity: 0.9;
+		transform: scale(0.98);
+	}
 </style>

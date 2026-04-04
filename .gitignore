@@ -2,3 +2,4 @@ node_modules/
 unpackage/
 .hbuilderx/
 .DS_Store
+uni_modules/uni-config-center/uniCloud/cloudfunctions/common/uni-config-center/weixin/config.json

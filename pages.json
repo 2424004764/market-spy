@@ -3,33 +3,21 @@
 		{
 			"path": "pages/index/index",
 			"style": {
-				"navigationBarTitleText": "菜场情报局",
+				"navigationStyle": "custom",
 				"enablePullDownRefresh": true
-			}
-		},
-		{
-			"path": "pages/add/add",
-			"style": {
-				"navigationBarTitleText": "记菜价"
 			}
 		},
 		{
 			"path": "pages/detail/detail",
 			"style": {
-				"navigationBarTitleText": "价格详情"
-			}
-		},
-		{
-			"path": "pages/share/share",
-			"style": {
-				"navigationBarTitleText": "好友分享"
+				"navigationStyle": "custom"
 			}
 		}
 	],
 	"globalStyle": {
 		"navigationBarTextStyle": "white",
 		"navigationBarTitleText": "菜场情报局",
-		"navigationBarBackgroundColor": "#4CAF50",
+		"navigationBarBackgroundColor": "#00C853",
 		"backgroundColor": "#F5F5F5"
 	},
 	"uniIdRouter": {}

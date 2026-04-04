@@ -1,6 +1,12 @@
 {
   "bsonType": "object",
-  "required": ["user_id", "vegetable_id", "vegetable_name", "price", "market_name"],
+  "required": [
+    "user_id",
+    "vegetable_id",
+    "vegetable_name",
+    "price",
+    "market_name"
+  ],
   "permission": {
     "read": "doc.user_id == auth.uid",
     "create": "auth.uid != null",
@@ -16,15 +22,28 @@
       "description": "所属用户ID",
       "foreignKey": "uni-id-users._id"
     },
-    "vegetable_id": {
-      "bsonType": "string",
-      "description": "关联菜品ID",
-      "foreignKey": "mp_vegetables._id"
-    },
     "vegetable_name": {
       "bsonType": "string",
       "description": "菜名冗余存储 方便查询",
       "maxLength": 50
+    },
+    "category": {
+      "bsonType": "string",
+      "description": "分类",
+      "enum": [
+        "叶菜类",
+        "根茎类",
+        "瓜果类",
+        "豆类",
+        "葱姜蒜",
+        "菌菇类",
+        "肉类",
+        "海鲜类",
+        "蛋类",
+        "豆制品",
+        "水果类",
+        "其他"
+      ]
     },
     "price": {
       "bsonType": "double",
@@ -51,6 +70,16 @@
     "location_text": {
       "bsonType": "string",
       "description": "完整地理位置文本"
+    },
+    "remark": {
+      "bsonType": "string",
+      "description": "备注信息",
+      "maxLength": 200
+    },
+    "total_amount": {
+      "bsonType": "double",
+      "description": "总价（本次买菜总花费）",
+      "minimum": 0
     },
     "record_date": {
       "bsonType": "date",

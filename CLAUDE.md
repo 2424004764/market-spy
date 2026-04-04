@@ -4,7 +4,9 @@
 
 ## 项目概述
 
-"菜场情报局" 是一个基于 UniApp 的跨平台移动应用，用于追踪不同菜市场的蔬菜/食品价格。用户可以记录购买价格、查看历史最低价，并与朋友分享优惠信息。
+"菜场情报局" 是一个基于 UniApp 的微信小程序，用于追踪不同菜市场的蔬菜/食品价格。用户可以记录购买价格、查看历史最低价，并与朋友分享优惠信息。
+
+**平台限制：本项目仅支持微信小程序平台，不需要兼容其他平台。**
 
 ## 项目结构
 
@@ -21,8 +23,8 @@
 ## 技术栈
 
 - **框架**: UniApp + Vue 3（manifest.json 中配置 `vueVersion: "3"`）
-- **后端**: uniCloud（云开发，目前使用支付宝云）
-- **支持平台**: 微信小程序、支付宝小程序、原生 iOS/Android App
+- **后端**: uniCloud（云开发，使用腾讯云）
+- **支持平台**: 微信小程序（仅此平台）
 - **语言**: TypeScript
 
 ## 关键配置文件
@@ -38,11 +40,26 @@
 - 生产环境需要配置 Schema 权限
 - 参考文档: https://uniapp.dcloud.net.cn/uniCloud/jql.html
 
+### 云对象划分规范
+
+**不同业务使用不同云对象**，按功能模块划分：
+
+| 云对象名称 | 用途 | 方法 |
+|-----------|------|------|
+| `user` | 用户管理 | login, getInfo, updateProfile |
+| `price-record` | 价格记录 | get_list, get_detail, add, update, delete, share, copy |
+
+**原则**：
+- 每个云对象只负责一个业务领域
+- 登录/用户相关放在 `user` 云对象
+- 业务数据操作放在各自的业务云对象
+- 不要在一个云对象中混杂多个业务逻辑
+
 ### 云函数开发规范
 
 每个云函数目录必须包含以下文件：
 
-1. **`index.obj.js`** - 云函数入口文件（支付宝云必须使用 `.obj.js` 扩展名）
+1. **`index.obj.js`** - 云函数入口文件（云对象模式）
 2. **`package.json`** - 云函数配置文件，必须包含：
 
 ```json
@@ -56,9 +73,9 @@
 ```
 
 **注意事项**:
-- 支付宝云的文件扩展名必须是 `.obj.js`，不能用 `.js`
 - 建议使用 `async/await` 语法，代码更简洁
-- 使用 `var` 而非 `const/let`，确保支付宝云兼容性
+- 云对象模式使用 `.obj.js` 扩展名
+- 用户登录通过 `uni.login` 获取 code，云函数调用微信接口换取 openid
 
 ## UniApp 条件编译
 
@@ -67,10 +84,35 @@
 - `// #ifdef VUE3` / `// #endif` - 仅在 Vue 3 中执行的代码
 - 平台类似语法（`mp-weixin`、`app-plus` 等）
 
+**注意：本项目仅针对微信小程序，不需要使用平台条件编译。**
+
 ## 开发规范
+
+### 平台限制
+- **仅支持微信小程序**，不需要考虑支付宝、App 等其他平台
+- 所有代码按微信小程序标准开发
+- 登录使用微信 `uni.login` 获取 code，云函数换取 openid
 
 ### 价格显示规范
 - 所有价格统一显示两位小数（如：`¥3.50` 而非 `¥3.5`）
 - 使用 `Number(price).toFixed(2)` 格式化价格
 - 包括：列表价格、详情页价格、折线图标签、输入框等
+
+### 价格颜色规范
+- **统一价格颜色**: `#FF5722`（橙红色）
+- 应用场景：所有价格显示（价格符号、整数部分、小数部分）
+- 包括但不限于：
+  - 首页价格卡片
+  - 详情页顶部"历史最低"价格
+  - 详情页记录列表中的价格
+  - 添加页价格输入框提示
+
+### 小程序环境限制规范
+- **小程序不支持 DOM API**：不能使用 `document`、`window` 等 Web API
+- **状态栏高度获取**：使用 `uni.getSystemInfoSync().statusBarHeight` 获取，不能用 CSS 变量 `var(--status-bar-height)`
+- **自定义导航栏实现**：
+  - 在 `data` 中添加 `statusBarHeight: 0`
+  - 在 `onLoad` 中获取：`const systemInfo = uni.getSystemInfoSync(); this.statusBarHeight = systemInfo.statusBarHeight || 0;`
+  - 导航栏使用动态样式：`:style="{ paddingTop: statusBarHeight + 'px' }"`
+  - 容器 padding-top 也需要动态调整：`:style="{ paddingTop: (statusBarHeight + 44) + 'px' }"`
 
