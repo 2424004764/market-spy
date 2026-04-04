@@ -20,7 +20,6 @@ module.exports = {
 			const createConfig = require('uni-config-center')
 			const shareConfig = createConfig({ // 获取配置实例
 				pluginId: 'weixin' ,// common/uni-config-center下的插件配置目录名，
-				env: 'dev'
 			})
 			// 调用微信接口换取openid
 			const res = await uniCloud.httpclient.request('https://api.weixin.qq.com/sns/jscode2session', {
