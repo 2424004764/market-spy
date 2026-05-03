@@ -1,240 +1,249 @@
-// 登录管理模块
-// 按需登录 + 本地缓存
+// 登录管理模块 - Cloudflare Workers HTTP API 版本
+// 替代原 uniCloud 云对象调用
 
-const STORAGE_KEY_OPENID = 'user_openid';
-const LOGIN_EXPIRE_CODE = 'NOT_LOGIN';
-const MAX_RETRY = 1;
+// TODO: 部署后替换为实际的 Cloudflare Workers 域名
+const DEV_API = 'http://127.0.0.1:8787'
+const PROD_API = 'https://market-spy.fologde.com'  // 实际部署域名
+
+const API_BASE = process.env.NODE_ENV === 'development' ? DEV_API : PROD_API
+
+var STORAGE_KEY_TOKEN = 'auth_token';
+var LOGIN_EXPIRE_CODE = 'NOT_LOGIN';
 
 var isLogining = false;
 var loginCallbacks = [];
-var currentOpenid = '';
+var currentToken = '';
 
-/**
- * 获取本地缓存的 openid
- */
-function getLocalOpenid() {
-	try {
-		return uni.getStorageSync(STORAGE_KEY_OPENID) || '';
-	} catch (e) {
-		return '';
-	}
+function getLocalToken() {
+  try {
+    return uni.getStorageSync(STORAGE_KEY_TOKEN) || '';
+  } catch (e) {
+    return '';
+  }
+}
+
+function saveToken(token) {
+  try {
+    uni.setStorageSync(STORAGE_KEY_TOKEN, token);
+    currentToken = token;
+  } catch (e) {
+    console.log('保存 token 失败:', e);
+  }
+}
+
+function clearToken() {
+  try {
+    uni.removeStorageSync(STORAGE_KEY_TOKEN);
+    currentToken = '';
+  } catch (e) {
+    console.log('清除 token 失败:', e);
+  }
+}
+
+function getCurrentToken() {
+  if (!currentToken) {
+    currentToken = getLocalToken();
+  }
+  return currentToken;
 }
 
 /**
- * 保存 openid 到本地
+ * 通用 HTTP 请求
  */
-function saveOpenid(openid) {
-	try {
-		uni.setStorageSync(STORAGE_KEY_OPENID, openid);
-		currentOpenid = openid;
-	} catch (e) {
-		console.log('保存 openid 失败:', e);
-	}
+function apiRequest(method, path, data) {
+  var token = getCurrentToken();
+  var header = {
+    'Content-Type': 'application/json'
+  };
+  if (token) {
+    header['Authorization'] = 'Bearer ' + token;
+  }
+
+  return new Promise(function(resolve, reject) {
+    uni.request({
+      url: API_BASE + path,
+      method: method,
+      header: header,
+      data: data,
+      success: function(res) {
+        var body = res.data || {};
+        if (res.statusCode === 401) {
+          reject({ errCode: 'NOT_LOGIN', errMsg: body.msg || '未登录' });
+          return;
+        }
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          resolve({ errCode: body.code === 0 ? 0 : body.code, errMsg: body.msg || '', data: body.data });
+        } else {
+          reject({ errCode: body.code || res.statusCode, errMsg: body.msg || '请求失败' });
+        }
+      },
+      fail: function(err) {
+        reject({ errCode: 'NETWORK_ERROR', errMsg: err.errMsg || '网络错误' });
+      }
+    });
+  });
 }
 
 /**
- * 清除本地 openid
- */
-function clearOpenid() {
-	try {
-		uni.removeStorageSync(STORAGE_KEY_OPENID);
-		currentOpenid = '';
-	} catch (e) {
-		console.log('清除 openid 失败:', e);
-	}
-}
-
-/**
- * 获取当前 openid
- */
-function getCurrentOpenid() {
-	if (!currentOpenid) {
-		currentOpenid = getLocalOpenid();
-	}
-	return currentOpenid;
-}
-
-/**
- * 调用微信登录
+ * 调用微信登录获取 code
  */
 function wxLogin() {
-	return new Promise(function(resolve, reject) {
-		uni.login({
-			provider: 'weixin',
-			success: function(res) {
-				resolve(res.code);
-			},
-			fail: function(err) {
-				reject(err);
-			}
-		});
-	});
+  return new Promise(function(resolve, reject) {
+    uni.login({
+      provider: 'weixin',
+      success: function(res) {
+        resolve(res.code);
+      },
+      fail: function(err) {
+        reject(err);
+      }
+    });
+  });
 }
 
 /**
- * 调用云函数登录
+ * 调用后端登录接口
  */
 function cloudLogin(code) {
-	var userObj = uniCloud.importObject('user');
-	return userObj.login(code);
+  return apiRequest('POST', '/api/user/login', { code: code, source: 'market-spy' });
 }
 
 /**
  * 执行登录（内部方法）
  */
 function doLoginInternal() {
-	isLogining = true;
-	console.log('[登录] 开始登录流程');
-	return wxLogin()
-		.then(function(code) {
-			console.log('[登录] uni.login 成功，code:', code);
-			return cloudLogin(code);
-		})
-		.then(function(res) {
-			console.log('[登录] 云函数登录返回:', res);
-			if (res.errCode === 0 && res.data && res.data.openid) {
-				saveOpenid(res.data.openid);
-				console.log('[登录] 登录成功，openid 已保存:', res.data.openid);
-				return res.data.openid;
-			} else {
-				throw new Error(res.errMsg || '登录失败');
-			}
-		})
-		.catch(function(err) {
-			console.log('[登录] 登录失败:', err);
-			throw err;
-		})
-		.finally(function() {
-			isLogining = false;
-		});
+  isLogining = true;
+  console.log('[登录] 开始登录流程');
+  return wxLogin()
+    .then(function(code) {
+      console.log('[登录] uni.login 成功，code:', code);
+      return cloudLogin(code);
+    })
+    .then(function(res) {
+      console.log('[登录] 后端登录返回:', res);
+      if (res.errCode === 0 && res.data && res.data.token) {
+        saveToken(res.data.token);
+        console.log('[登录] 登录成功，token 已保存');
+        return res.data.token;
+      } else {
+        throw new Error(res.errMsg || '登录失败');
+      }
+    })
+    .catch(function(err) {
+      console.log('[登录] 登录失败:', err);
+      throw err;
+    })
+    .finally(function() {
+      isLogining = false;
+    });
 }
 
 /**
  * 确保已登录
  * @param {boolean} forceRefresh 是否强制重新登录
- * @returns {Promise<string>} openid
+ * @returns {Promise<string>} token
  */
 function ensureLogin(forceRefresh) {
-	forceRefresh = forceRefresh || false;
+  forceRefresh = forceRefresh || false;
 
-	// 如果正在登录，等待登录完成
-	if (isLogining) {
-		return new Promise(function(resolve, reject) {
-			loginCallbacks.push({
-				resolve: resolve,
-				reject: reject
-			});
-		});
-	}
+  if (isLogining) {
+    return new Promise(function(resolve, reject) {
+      loginCallbacks.push({ resolve: resolve, reject: reject });
+    });
+  }
 
-	// 强制刷新，直接重新登录
-	if (forceRefresh) {
-		return doLoginInternal();
-	}
+  if (forceRefresh) {
+    clearToken();
+    return doLoginInternal();
+  }
 
-	// 检查本地是否有 openid
-	var openid = getLocalOpenid();
-	if (openid) {
-		currentOpenid = openid;
-		return Promise.resolve(openid);
-	}
+  var token = getLocalToken();
+  if (token) {
+    currentToken = token;
+    return Promise.resolve(token);
+  }
 
-	// 没有 openid，执行登录
-	return doLoginInternal();
-}
-
-/**
- * 包装云对象调用，确保已登录后调用
- * @param {Function} cloudFunc 云函数调用方法（不需要传 openid，云对象包装器会自动附加）
- */
-function callWithLogin(cloudFunc) {
-	return ensureLogin()
-		.then(function() {
-			// 已登录，直接调用云函数（云对象包装器会自动附加 openid）
-			return cloudFunc();
-		})
-		.catch(function(err) {
-			// 检查是否是登录过期错误
-			var errMsg = err.errMsg || err.message || '';
-			if (errMsg.indexOf(LOGIN_EXPIRE_CODE) > -1) {
-				// 清除本地缓存，重新登录后重试
-				clearOpenid();
-				return ensureLogin().then(function() {
-					return cloudFunc();
-				});
-			}
-			// 其他错误，直接抛出
-			throw err;
-		});
+  return doLoginInternal();
 }
 
 /**
  * 通知等待的回调
  */
-function notifyCallbacks(openid, err) {
-	while (loginCallbacks.length > 0) {
-		var callback = loginCallbacks.shift();
-		if (err) {
-			callback.reject(err);
-		} else {
-			callback.resolve(openid);
-		}
-	}
+function notifyCallbacks(token, err) {
+  while (loginCallbacks.length > 0) {
+    var callback = loginCallbacks.shift();
+    if (err) {
+      callback.reject(err);
+    } else {
+      callback.resolve(token);
+    }
+  }
 }
 
-// 监听登录完成，通知等待的回调
+// 包装 doLoginInternal，登录完成后通知等待的回调
 var originalDoLogin = doLoginInternal;
 doLoginInternal = function() {
-	return originalDoLogin()
-		.then(function(openid) {
-			notifyCallbacks(openid, null);
-			return openid;
-		})
-		.catch(function(err) {
-			notifyCallbacks(null, err);
-			throw err;
-		});
+  return originalDoLogin()
+    .then(function(token) {
+      notifyCallbacks(token, null);
+      return token;
+    })
+    .catch(function(err) {
+      notifyCallbacks(null, err);
+      throw err;
+    });
 };
 
 /**
- * 包装云对象，自动附加 openid
- * @param {string} name 云对象名称
- * @returns {object} 包装后的云对象
+ * 包装云对象调用，确保已登录后调用
+ * @param {Function} apiFunc API 调用方法
  */
-function wrapCloudObject(name) {
-	var obj = uniCloud.importObject(name);
-
-	return new Proxy(obj, {
-		get: function(target, prop) {
-			if (typeof target[prop] === 'function') {
-				// 返回包装后的方法
-				return function() {
-					var args = Array.prototype.slice.call(arguments);
-					// 确保已登录，然后执行方法
-					return ensureLogin().then(function(openid) {
-						// 将 openid 作为第一个参数
-						return target[prop].apply(target, [openid].concat(args));
-					});
-				};
-			}
-			return target[prop];
-		}
-	});
+function callWithLogin(apiFunc) {
+  return ensureLogin()
+    .then(function() {
+      return apiFunc();
+    })
+    .catch(function(err) {
+      var errMsg = err.errMsg || err.message || '';
+      if (errMsg.indexOf(LOGIN_EXPIRE_CODE) > -1) {
+        clearToken();
+        return ensureLogin().then(function() {
+          return apiFunc();
+        });
+      }
+      throw err;
+    });
 }
 
 /**
- * 获取带 openid 的价格记录云对象
+ * 获取价格记录 API 对象
+ * 返回与旧 uniCloud 云对象兼容的接口
  */
 function getPriceRecordObj() {
-	return wrapCloudObject('price-record');
+  return {
+    get_list: function() {
+      return apiRequest('GET', '/api/prices/list');
+    },
+    get_detail: function(vegetableName) {
+      return apiRequest('GET', '/api/prices/detail?vegetable_name=' + encodeURIComponent(vegetableName));
+    },
+    add: function(params) {
+      return apiRequest('POST', '/api/prices', params);
+    },
+    update: function(recordId, params) {
+      return apiRequest('PUT', '/api/prices/' + recordId, params);
+    },
+    delete: function(recordId) {
+      return apiRequest('DELETE', '/api/prices/' + recordId);
+    }
+  };
 }
 
-// 默认导出
 export default {
-	ensureLogin: ensureLogin,
-	callWithLogin: callWithLogin,
-	getLocalOpenid: getLocalOpenid,
-	clearOpenid: clearOpenid,
-	getCurrentOpenid: getCurrentOpenid,
-	getPriceRecordObj: getPriceRecordObj
+  ensureLogin: ensureLogin,
+  callWithLogin: callWithLogin,
+  getLocalOpenid: getLocalToken,
+  clearOpenid: clearToken,
+  getCurrentOpenid: getCurrentToken,
+  getPriceRecordObj: getPriceRecordObj
 };

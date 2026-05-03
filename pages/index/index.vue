@@ -232,8 +232,11 @@ export default {
 			return Object.keys(markets);
 		},
 
-		upsertVegetableSummary: function(summary) {
+		upsertVegetableSummary: function(summary, totalStats) {
 			if (!summary) {
+				if (totalStats) {
+					this.stats = totalStats;
+				}
 				return;
 			}
 			var list = this.vegetableList.slice();
@@ -267,8 +270,8 @@ export default {
 			});
 			this.vegetableList = list;
 			this.marketList = this.collectMarketList(list);
-			if (summary && summary.totalStats) {
-				this.stats = summary.totalStats;
+			if (totalStats) {
+				this.stats = totalStats;
 			}
 			this.hasLoaded = true;
 		},
@@ -294,7 +297,8 @@ export default {
 						icon: 'success'
 					});
 					self.closeModal();
-					self.upsertVegetableSummary(res.data && res.data.summary ? res.data.summary : null);
+					var data = res.data;
+		self.upsertVegetableSummary(data && data.summary ? data.summary : null, data && data.totalStats ? data.totalStats : null);
 				} else {
 					uni.showToast({
 						title: res.errMsg || '保存失败',
